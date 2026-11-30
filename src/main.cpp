@@ -11,7 +11,9 @@
 #include "hardware/status_led.h"
 #include "multipilot/c5_seat_sampler.h"
 #include "multipilot/rh_node.h"
+#include "multipilot/sf_link.h"
 mp::RhNode multiNode;
+SfLinkNode sfLink;
 mp::C5SeatSampler sampler;
 #if defined(STATUS_LED_PIN)
 StatusLed statusLed;
@@ -79,6 +81,7 @@ void setup() {
                   seatFrequencyChanged, nullptr);
   multiNode.setIdentity(SF_FW_VERSION, "ESP32-C5", __DATE__, __TIME__);
   sampler.begin(&multiNode);
+  sfLink.begin(&multiNode);
 
   // Give every seat a Raceband channel at start-up. RotorHazard's node init
   // reads READ_FREQUENCY and refuses a node that answers 0 ("Unable to read
@@ -129,6 +132,7 @@ void loop() {
     multiNode.feed((uint8_t)Serial.read(), (uint32_t)esp_timer_get_time());
   }
   sampler.tick();
+  sfLink.tick();
 #if defined(STATUS_LED_PIN)
   statusLed.update(millis());
 #endif

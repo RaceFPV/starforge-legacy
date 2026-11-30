@@ -26,7 +26,9 @@ public:
 private:
     static constexpr uint8_t PROTO_VER = 0x01;
     static constexpr uint32_t PROBE_MS = 1000;      // per pair, while unadopted
-    static constexpr uint32_t RX_TIMEOUT_MS = 5000; // fall back to probing
+    // A connected host has nothing to say between commands; the host sends a
+    // heartbeat every 2 s, so this only fires when the link is genuinely gone.
+    static constexpr uint32_t RX_TIMEOUT_MS = 15000; // fall back to probing
     static constexpr uint8_t MAX_PAYLOAD = 48;
 
     void listen(uint8_t pair);

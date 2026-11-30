@@ -27,6 +27,23 @@ changes here.
   harness is wired this way to match the host's UART0 pins.
 - GPIO23/24 are both strapping-free and safe at boot.
 
+## Wiring compatibility (do not pin one pair)
+
+This harness is wired like FPVGate's *legacy* XIAO layout, but FPVGate's current
+standard is the other pair. The firmware must not care:
+
+| pair | RX | TX | origin |
+|---|---|---|---|
+| standard | GPIO12 (D7) | GPIO11 (D6) | UART1 defaults, FPVGate `c5mkaio` |
+| **legacy (this harness)** | **GPIO23 (D4)** | **GPIO24 (D5)** | FPVGate `xiaoc5`, early C5MK AIO |
+
+Open both pairs at boot and adopt whichever delivers a valid frame. It costs one
+spare UART instance and removes the entire class of "flashed the wrong image,
+link dead" failures — including for users moving between StarForge and FPVGate.
+
+Power comes from the host's **5 V**, not 3V3: the radio's start-up burst exceeds
+the S3 regulator, which is why FPVGate calls this out explicitly.
+
 ## Runtime seat count
 
 `active_seats` becomes a variable, 1..8, default 8 so existing behaviour is

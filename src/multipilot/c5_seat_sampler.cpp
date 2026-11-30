@@ -13,6 +13,7 @@ volatile uint32_t g_sampler_samples = 0;
 volatile int16_t g_last_raw[kBenchSeats] = {0};
 volatile uint16_t g_last_freq[kBenchSeats] = {0};
 volatile uint32_t g_last_count[kBenchSeats] = {0};
+volatile int16_t g_filtered[kBenchSeats] = {0};
 
 bool C5SeatSampler::begin(RhNode* node) {
     node_ = node;
@@ -54,6 +55,9 @@ void C5SeatSampler::tick() {
         if (freq != filter.freq) {
             filter.freq = freq;
             filter.started = false;
+            filter.resetHistory();
+            filter.resetWindow();
+            filter.resetEma();
         }
 
 #if !(SF_BENCH_SKIP & 1)
@@ -75,15 +79,36 @@ void C5SeatSampler::tick() {
         }
 #endif
 
+        // Reject readings the front end cannot produce (a stale register), then
+        // take the median of the last few: one outlier used to drag the filters
+        // for tens of passes.
+        if (dbm < -110 || dbm > -15) {
+            continue;
+        }
+        int16_t value = filter.pushAndMedian(dbm);
+
+#if C5_MP_EMA_SHIFT > 0
+        // Average across passes: the scalar varies between passes, so a median
+        // inside one pass cannot help, but an exponential average over tens of
+        // passes holds the floor still.
+        if (!filter.emaStarted) {
+            filter.ema = value;
+            filter.emaStarted = true;
+        } else {
+            filter.ema = (int16_t)(filter.ema + ((value - filter.ema) >> C5_MP_EMA_SHIFT));
+        }
+        value = filter.ema;
+#endif
+
         if (!filter.started) {
-            filter.burst.reset(dbm);
+            filter.burst.reset(value);
             filter.kalman = KalmanFilter();
             filter.started = true;
         }
 #if SF_BENCH_SKIP & 8
         int16_t filtered = dbm;
 #else
-        int16_t filtered = filter.burst.push(dbm);
+        int16_t filtered = filter.burst.push(value);
 #endif
         // The Kalman filter works on unsigned values; shift dBm into range.
 #if SF_BENCH_SKIP & 8
@@ -92,8 +117,11 @@ void C5SeatSampler::tick() {
         float smoothed = filter.kalman.filter((uint16_t)(filtered + 128));
         int16_t level = (int16_t)lroundf(smoothed) - 128;
 #endif
+        // What RotorHazard is shown: the peak of the last ~250 ms.
+        level = filter.pushPeak(level);
 
 #if !(SF_BENCH_SKIP & 4)
+        if (seat < (unsigned)kBenchSeats) g_filtered[seat] = level;
         node_->sample(seat, C5HopRadio::toRssi(level), (uint32_t)esp_timer_get_time());
 #endif
         sampled++;

@@ -41,6 +41,7 @@ constexpr uint8_t READ_BENCH_COUNTERS = 0x7E;
 // Bench only: one seat's last raw reading. Reply: int16 dBm, uint16 MHz,
 // uint32 sample count. The seat index arrives as the command's data byte.
 constexpr uint8_t READ_BENCH_SAMPLE = 0x7F;
+constexpr uint8_t READ_BENCH_FILTERED = 0x7D;
 
 // Payload bytes the host sends with a write (checksum excluded).
 int writePayloadSize(uint8_t command) {
@@ -79,6 +80,8 @@ bool isReadCommand(uint8_t command) {
         case READ_FW_PROCTYPE:
         case READ_BENCH_COUNTERS:
         case READ_BENCH_SAMPLE:
+            return true;
+        case READ_BENCH_FILTERED:
             return true;
         default:
             return false;
@@ -261,6 +264,18 @@ void RhNode::handleRead(uint32_t nowUs) {
             uint32_t ms = nowUs / 1000;
             uint8_t b[4] = {(uint8_t)(ms >> 24), (uint8_t)(ms >> 16), (uint8_t)(ms >> 8), (uint8_t)ms};
             send(b, 4);
+            break;
+        }
+
+        case READ_BENCH_FILTERED: {
+            // every seat's reported level, big-endian int16, 2 bytes each
+            uint8_t b[2 * kBenchSeats];
+            for (unsigned s = 0; s < (unsigned)kBenchSeats; ++s) {
+                int16_t v = mp::g_filtered[s];
+                b[s * 2] = (uint8_t)((uint16_t)v >> 8);
+                b[s * 2 + 1] = (uint8_t)(v & 0xFF);
+            }
+            send(b, sizeof b);
             break;
         }
 

@@ -47,6 +47,60 @@ private:
         KalmanFilter kalman;
         uint16_t freq = 0;
         bool started = false;
+
+        int16_t ema = 0;
+        bool emaStarted = false;
+
+        // recent raw readings, for the median (C5_MP_MEDIAN_N)
+        int16_t hist[C5_MP_MEDIAN_N] = {0};
+        uint8_t histCount = 0;
+        uint8_t histHead = 0;
+
+        // rolling peak, for RotorHazard's ~250 ms window (C5_MP_PEAK_WINDOW)
+        int16_t window[C5_MP_PEAK_WINDOW] = {0};
+        uint16_t windowIdx = 0;
+        uint16_t windowCount = 0;
+
+        void resetHistory() {
+            histCount = 0;
+            histHead = 0;
+        }
+
+        void resetEma() {
+            emaStarted = false;
+        }
+
+        void resetWindow() {
+            windowIdx = 0;
+            windowCount = 0;
+        }
+
+        int16_t pushAndMedian(int16_t dbm) {
+            hist[histHead] = dbm;
+            histHead = (uint8_t)((histHead + 1) % C5_MP_MEDIAN_N);
+            if (histCount < C5_MP_MEDIAN_N) ++histCount;
+            int16_t v[C5_MP_MEDIAN_N];
+            uint8_t n = histCount;
+            for (uint8_t i = 0; i < n; ++i) v[i] = hist[i];
+            for (uint8_t i = 1; i < n; ++i) {      // insertion sort, N is small
+                int16_t key = v[i];
+                int8_t j = (int8_t)i - 1;
+                while (j >= 0 && v[j] > key) { v[j + 1] = v[j]; --j; }
+                v[j + 1] = key;
+            }
+            return n ? v[n / 2] : dbm;
+        }
+
+        int16_t pushPeak(int16_t v) {
+            window[windowIdx] = v;
+            windowIdx = (uint16_t)((windowIdx + 1) % C5_MP_PEAK_WINDOW);
+            if (windowCount < C5_MP_PEAK_WINDOW) ++windowCount;
+            int16_t top = window[0];
+            for (uint16_t i = 1; i < windowCount; ++i) {
+                if (window[i] > top) top = window[i];
+            }
+            return top;
+        }
     };
 
     RhNode* node_ = nullptr;

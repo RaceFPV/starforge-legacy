@@ -4,7 +4,7 @@
 // StarForge Legacy is a RotorHazard timing node. RotorHazard reads SF_FW_VERSION
 // from the firmware version string. Keep it aligned with the release tag,
 // without a leading v.
-#define SF_FW_VERSION "2.1.1"
+#define SF_FW_VERSION "2.1.2"
 
 // Hardware pin definitions - board-specific
 #if defined(CONFIG_IDF_TARGET_ESP32C5)
@@ -240,6 +240,28 @@
   #ifndef C5_HOP_SKIP
     #define C5_HOP_SKIP            0
   #endif
+  // Raw reads of one seat are bimodal: most samples are the true floor, a
+  // minority come back as spurious strong values. A per-seat median across
+  // this many reads keeps the majority value. 1 disables it.
+  // Exponential average of the per-seat reading, in dBm: shift 4 gives a
+  // ~30 ms time constant (sd ~0.3 dB on a floor that varies ~1.5 dB per pass),
+  // shift 6 ~60 ms. 0 disables it. The stock Kalman is far too fast to hold a
+  // noisy floor; this is the knob that makes idle levels sit still.
+  #ifndef C5_MP_EMA_SHIFT
+    #define C5_MP_EMA_SHIFT        4
+  #endif
+
+  #ifndef C5_MP_MEDIAN_N
+    #define C5_MP_MEDIAN_N         5
+  #endif
+
+  // RotorHazard's own convention is the highest sample of about the last
+  // 250 ms, not a follower: its graphs and crossing thresholds are sized for a
+  // peak hold. At ~1 kHz per seat, 256 samples is that window; 1 disables it.
+  #ifndef C5_MP_PEAK_WINDOW
+    #define C5_MP_PEAK_WINDOW      1
+  #endif
+
   #ifndef C5_SIGRSSI_EACH_HOP
     #define C5_SIGRSSI_EACH_HOP    0
   #endif

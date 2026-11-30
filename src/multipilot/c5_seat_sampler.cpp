@@ -71,7 +71,13 @@ void C5SeatSampler::tick() {
 #if SF_BENCH_SKIP & 2
         int16_t dbm = -80;
 #else
+        // Several reads inside the dwell, keeping the strongest: the scalar is
+        // only occasionally correct, and a signal is what we must not miss.
         int16_t dbm = radio_.readDbm();
+        for (int r = 1; r < C5_MP_READS; ++r) {
+            int16_t again = radio_.readDbm();
+            if (again > dbm) dbm = again;
+        }
         if (seat < (unsigned)kBenchSeats) {
             g_last_raw[seat] = dbm;
             g_last_freq[seat] = freq;

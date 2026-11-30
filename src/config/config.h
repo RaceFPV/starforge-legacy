@@ -4,7 +4,7 @@
 // StarForge Legacy is a RotorHazard timing node. RotorHazard reads SF_FW_VERSION
 // from the firmware version string. Keep it aligned with the release tag,
 // without a leading v.
-#define SF_FW_VERSION "2.1.2"
+#define SF_FW_VERSION "2.1.3"
 
 // Hardware pin definitions - board-specific
 #if defined(CONFIG_IDF_TARGET_ESP32C5)
@@ -240,19 +240,30 @@
   #ifndef C5_HOP_SKIP
     #define C5_HOP_SKIP            0
   #endif
-  // Raw reads of one seat are bimodal: most samples are the true floor, a
-  // minority come back as spurious strong values. A per-seat median across
-  // this many reads keeps the majority value. 1 disables it.
+  // A per-seat median across this many reads. The scalar is correct only part
+  // of the time in BOTH directions: idle seats return spurious strong values, a
+  // strong signal drops back to the floor now and then. A median long enough
+  // that the majority is the truth rejects both - 31 reads (~30 ms) leaves
+  // idle sd 0.5 dB / spread 2-3 dB while a carrier 2 ft away still reads 15 dB
+  // above the floor. Shorter windows (5) and averaging (see EMA) do not.
   // Exponential average of the per-seat reading, in dBm: shift 4 gives a
   // ~30 ms time constant (sd ~0.3 dB on a floor that varies ~1.5 dB per pass),
   // shift 6 ~60 ms. 0 disables it. The stock Kalman is far too fast to hold a
   // noisy floor; this is the knob that makes idle levels sit still.
+  // Reads taken inside one seat's dwell, keeping the strongest. The scalar is
+  // correct only part of the time - with a carrier 2 ft away one seat returned
+  // -46..-51 on three polls in four and the floor on the rest - so a single
+  // read per dwell under-reports a signal badly. Cost is ~1 us per extra read.
+  #ifndef C5_MP_READS
+    #define C5_MP_READS            1
+  #endif
+
   #ifndef C5_MP_EMA_SHIFT
-    #define C5_MP_EMA_SHIFT        4
+    #define C5_MP_EMA_SHIFT        0
   #endif
 
   #ifndef C5_MP_MEDIAN_N
-    #define C5_MP_MEDIAN_N         5
+    #define C5_MP_MEDIAN_N         31
   #endif
 
   // RotorHazard's own convention is the highest sample of about the last

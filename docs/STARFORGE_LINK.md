@@ -41,6 +41,12 @@ Open both pairs at boot and adopt whichever delivers a valid frame. It costs one
 spare UART instance and removes the entire class of "flashed the wrong image,
 link dead" failures — including for users moving between StarForge and FPVGate.
 
+Because the harness is expected to move to FPVGate's D6/D7 standard soon, make
+the UART pin pair a single table entry and report the adopted pair in
+`HELLO_ACK.link` — the host displays it, so a wrong or half-moved harness shows
+up immediately instead of looking like a firmware fault. Nothing else about the
+link is pin-specific.
+
 Power comes from the host's **5 V**, not 3V3: the radio's start-up burst exceeds
 the S3 regulator, which is why FPVGate calls this out explicitly.
 

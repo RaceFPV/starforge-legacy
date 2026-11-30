@@ -501,3 +501,53 @@ from that project into this repository - the licences are incompatible.
 2. Do we want `READ_LAP_STATS` (0x05) for very old servers? Not needed at API 36.
 3. Is a 4-seat build useful for C5 boards with less RAM? Leave the constant
    configurable but do not ship it.
+
+## 14. Level stability (2.1.3)
+
+Idle readings wandered by 20 dB or more with no transmitter nearby, which makes
+enter/exit thresholds useless and puts peaks on the neighbours of a carrier.
+
+What it was not:
+
+- **Not the hop.** With the retune disabled entirely (`SF_BENCH_SKIP=1`) every
+  seat reads one channel and the spread is still ~13 dB. The retune is clean.
+- **Not the room.** The floor is the same in two different rooms; only the rate
+  of excursions changes.
+
+What it is: the PHY's signal-RSSI scalar is wrong in both directions and only
+some of the time. Idle seats return spurious strong readings, and a strong
+signal drops back to the floor on roughly one poll in four. One seat beside a
+25 mW carrier two feet away, twelve consecutive raw reads:
+
+```
+-66  -51  -49  -48  -48  -50  -48  -65  -46  -48  -47  -64
+```
+
+Filters, measured on that same setup (idle spread on seven seats, carrier level
+on the eighth):
+
+| variant | idle sd | idle spread | carrier, 2 ft |
+|---|---|---|---|
+| none | 1.5-2.7 dB | 14-18 dB | -63.5 (under-reads) |
+| median of 5 | 1.0-2.2 dB | 10-15 dB | wanders |
+| peak hold, 250 ms | 3.5-5.0 dB | 13-16 dB | - |
+| EMA, 30 ms | 0.5-0.7 dB | 3-5 dB | **-62.9: carrier averaged away** |
+| **median of 31** | **0.4-0.5 dB** | **1-2 dB** | **-47.3, sd 0.7** |
+
+Shipped: median of 31 reads (~30 ms), one read per dwell, EMA off. 938 readings
+per second per seat against 1014 unfiltered.
+
+Crossing behaviour with that filter, one carrier, thresholds 140/130:
+
+- keying the carrier off twice produced exactly two laps;
+- 100 s of steady carrier produced none.
+
+Thresholds must be set from the measured floor, not the defaults: idle sits at
+~117 counts and a carrier two feet away at ~168-175, while the built-in defaults
+are enter 120 / exit 100 - *below* the idle level, so a race would start with
+false laps. Set enter between the two (~140 here) and exit below it.
+
+Still open: this is a scalar, not a power measurement. A short I/Q capture would
+be quieter and linear, but `adctrig` lives in `librftest.a` and needs a
+cert-test PHY build that the Arduino prebuilt libraries do not ship; that would
+mean moving the C5 receiver to ESP-IDF.

@@ -10,12 +10,26 @@ on:
       - '.github/workflows/build-validation.yml'
   workflow_dispatch:
 
+# The runners are one 16-core mini PC shared with StarForgeOS, so a superseded
+# run stops competing for it instead of queueing behind the run that replaced it.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build-validation:
-    runs-on: ubuntu-latest
+    # This repository is public and a self-hosted runner executes whatever it is
+    # handed, so pull request code runs here only when it comes from this
+    # repository - never from a fork.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted, legacy]
+    timeout-minutes: 30
+
     strategy:
       fail-fast: false
-      max-parallel: 4
+      max-parallel: 3
       matrix:
         environment:
           - esp32-c3-supermini
@@ -41,19 +55,14 @@ jobs:
       with:
         python-version: '3.11'
 
-    - name: Cache PlatformIO
-      uses: actions/cache@v4
-      with:
-        path: ~/.platformio
-        key: ${{ runner.os }}-pio-${{ matrix.environment }}-${{ hashFiles('platformio.ini') }}
-        restore-keys: |
-          ${{ runner.os }}-pio-${{ matrix.environment }}-
-          ${{ runner.os }}-pio-
-
+    # No actions/cache here: the runners keep a shared PlatformIO core directory
+    # (PLATFORMIO_CORE_DIR in the service unit), so the packages are already on
+    # disk. Archiving and restoring it per job would cost more than it saves.
     - name: Install PlatformIO
       run: |
         python -m pip install --upgrade pip
         pip install platformio
 
+    # -j 2 keeps three concurrent builds inside the box's core count.
     - name: Compile ${{ matrix.environment }}
-      run: pio run -e ${{ matrix.environment }}
+      run: pio run -j 2 -e ${{ matrix.environment }}

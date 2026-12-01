@@ -63,6 +63,5 @@ jobs:
         python -m pip install --upgrade pip
         pip install platformio
 
-    # -j 2 keeps three concurrent builds inside the box's core count.
     - name: Compile ${{ matrix.environment }}
-      run: pio run -j 2 -e ${{ matrix.environment }}
+      run: pio run -e ${{ matrix.environment }}

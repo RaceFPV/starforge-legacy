@@ -55,7 +55,7 @@ jobs:
         pio --version
 
     - name: Build firmware for ${{ matrix.environment }}
-      run: pio run -j 2 -e ${{ matrix.environment }}
+      run: pio run -e ${{ matrix.environment }}
 
     - name: Prepare artifacts
       run: |

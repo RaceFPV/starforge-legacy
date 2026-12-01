@@ -47,18 +47,8 @@ jobs:
           - esp32-c5-xiao
 
     steps:
-    - name: Clean workspace, keeping the build cache
-      run: |
-        # .pio is the SCons build tree. Keeping it makes the next run an
-        # incremental relink rather than a full recompile; everything else
-        # (including .git) is removed so the checkout is always fresh.
-        find "${{ github.workspace }}" -mindepth 1 -maxdepth 1 \
-          ! -name '.pio' -exec rm -rf {} + 2>/dev/null || true
-
     - name: Checkout code
       uses: actions/checkout@v4
-      with:
-        clean: false
 
     - name: Set up Python
       uses: actions/setup-python@v5

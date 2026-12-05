@@ -144,7 +144,9 @@ void SfLinkNode::tick() {
                 fpvMask_ = 0;
                 fpvSingleFreq_ = 0;
                 fpvSeq_ = 0;
+#if SF_SEAT_COUNT > 1 && SF_RECEIVER_C5_NATIVE
                 if (sampler_) lastFpvSweep_ = sampler_->sweepCount();
+#endif
                 lastFpvEmitUs_ = nowUs();
             }
             lastRxMs_ = ms;
@@ -290,8 +292,12 @@ void SfLinkNode::handle(uint8_t type, uint8_t seq, const uint8_t* p, uint8_t n) 
 uint8_t SfLinkNode::currentGain() const {
 #if SF_SEAT_COUNT > 1 && SF_RECEIVER_C5_NATIVE
     if (sampler_ && sampler_->radio()) return sampler_->radio()->rxGain();
-#endif
     return C5_RX_GAIN_INDEX;
+#else
+    // Boards without the C5 front end still compile the FPVGate peer protocol,
+    // but there is no gain register to report.
+    return 0;
+#endif
 }
 
 void SfLinkNode::sendFpvStatus(const char* stateOverride) {
@@ -357,7 +363,9 @@ void SfLinkNode::handleFpvCommand(const fpvgate::ParsedCmd& cmd, uint32_t now) {
             fpvSingleFreq_ = 0;
             fpvMask_ = cmd.mask;
             fpvSeq_ = 0;
+#if SF_SEAT_COUNT > 1 && SF_RECEIVER_C5_NATIVE
             if (sampler_) lastFpvSweep_ = sampler_->sweepCount();
+#endif
             lastFpvEmitUs_ = now;
             if (cmd.mask == 0) {
                 // FPVGate sends P,0,0,0,0,0,0,0,0 to silence the link during

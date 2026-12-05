@@ -112,10 +112,10 @@ static void testFrequenciesAndSeatRouting() {
     // Seat 3 gets a frequency; the write must reach the radio callback.
     uint8_t slot3 = 3;
     feedWrite(node, 0x7A, &slot3, 1, 1 * MS);
-    // The echo is 2 bytes: slot then checksum.
-    CHECK(t.cap.len == 2);
-    CHECK(t.cap.bytes[0] == 3);
-    CHECK(t.cap.bytes[1] == checksum(t.cap.bytes, 1));
+    // No echo: RotorHazard's write_block never reads one, and answering here
+    // leaves bytes queued so every later read comes back shifted. The switch
+    // is confirmed with READ_CURNODE_INDEX instead.
+    CHECK(t.cap.len == 0);
     CHECK(node.selected() == 3);
 
     t.cap.len = 0;

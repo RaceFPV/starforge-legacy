@@ -23,7 +23,10 @@ public:
     static constexpr uint8_t kApiLevel = 36;
     static constexpr uint8_t kVerifyByte = 0x25;
     // Frequencies the C5 receiver can tune (the RotorHazard band plan range).
-    static constexpr uint16_t kMinMhz = 5645;
+    // 5362, not 5645: LowRace L1 is receivable on this radio (measured RSSI
+    // 179 on 5362), and TEST_RX_REGISTER answers 0 outside this window, which
+    // marked every seat on the Low Race band as not ready.
+    static constexpr uint16_t kMinMhz = 5362;
     static constexpr uint16_t kMaxMhz = 5945;
 
     // Bytes for the host, and radio retune notifications (0 = seat off).

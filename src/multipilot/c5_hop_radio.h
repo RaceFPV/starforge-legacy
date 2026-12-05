@@ -43,8 +43,17 @@ public:
     // One raw reading in dBm at the current frequency.
     int16_t readDbm() const;
 
+    // Forced RX gain index (0..maxRxGain()). Only writes the hardware register
+    // when the value actually changes so the front end is not disturbed.
+    uint8_t rxGain() const { return rxGain_; }
+    uint8_t maxRxGain() const { return maxRxGain_; }
+    bool setRxGain(uint8_t index);
+
     // RotorHazard's 0-255 scale, linear in dB.
     static uint8_t toRssi(int16_t dbm);
+
+    // FPVGate's 10-bit 0-1023 scale (4..1019), linear in dB.
+    static uint16_t toRssi10(int16_t dbm);
 
     // Time the PLL needs after a hop before a reading means anything.
     // Measured on hardware; see docs/ROTORHAZARD_8PILOT.md.
@@ -53,6 +62,8 @@ public:
 private:
     bool ready_ = false;
     int lastWifiChannel_ = -1;
+    uint8_t rxGain_ = C5_RX_GAIN_INDEX;
+    uint8_t maxRxGain_ = 89;
 };
 
 }  // namespace mp

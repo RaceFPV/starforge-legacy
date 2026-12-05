@@ -33,6 +33,7 @@ void C5SeatSampler::tick() {
 
     unsigned sampled = 0;
     unsigned scanned = 0;
+    uint8_t validMask = 0;
     while (sampled < kSeatsPerTick && scanned < seats) {
         unsigned seat = next_;
         next_ = (next_ + 1 >= seats) ? 0 : next_ + 1;
@@ -126,11 +127,23 @@ void C5SeatSampler::tick() {
         // What RotorHazard is shown: the peak of the last ~250 ms.
         level = filter.pushPeak(level);
 
+        const uint32_t sampleUs = (uint32_t)esp_timer_get_time();
+        if (seat < SeatEngine::kMaxSeats) {
+            lastRssi10_[seat] = C5HopRadio::toRssi10(level);
+            lastSampleUs_[seat] = sampleUs;
+            validMask |= (uint8_t)(1u << seat);
+        }
+
 #if !(SF_BENCH_SKIP & 4)
         if (seat < (unsigned)kBenchSeats) g_filtered[seat] = level;
-        node_->sample(seat, C5HopRadio::toRssi(level), (uint32_t)esp_timer_get_time());
+        node_->sample(seat, C5HopRadio::toRssi(level), sampleUs);
 #endif
         sampled++;
+    }
+
+    lastValidMask_ = validMask;
+    if (sampled > 0) {
+        ++sweepCount_;
     }
 
     ++g_sampler_passes;

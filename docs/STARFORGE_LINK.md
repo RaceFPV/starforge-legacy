@@ -94,3 +94,23 @@ second detection path, so both transports report identical passes.
 3. USB RotorHazard node behaviour unchanged with the UART link active — re-run
    the existing eight-seat test on the Pi.
 4. `TIME_SYNC` offset stable within ±200 µs over ten minutes.
+
+## FPVGate C5Link cross-compatibility
+
+UART1 also auto-detects Louis Hitchcock's FPVGate C5Link wire protocol
+(implemented for cross-compatibility with written permission) on the same
+runtime pin-pair prober, with no mode switch or separate firmware build:
+
+- **Auto-detection**: `SfLinkNode` runs both the StarForge binary decoder
+  (`0xA5 0x5A` + CRC-16) and the FPVGate text command decoder (`Q`, `F`, `G`,
+  `P` with `*HH` XOR checksum) on UART1. Whichever protocol delivers a valid
+  command adopts the pin pair and peer mode; silence resets to probing so a
+  board can be hot-swapped between StarForgeOS and FPVGate hosts.
+- **Protocol v2 advertised**: `S` status replies advertise wire protocol `2`
+  with board id `sf-xiaoc5` / `sf-c5zero` / `sf-c5`. This enables FPVGate's
+  multi-pilot `P` scan mode and binary `0xA5 'M'` scan records (CRC-8 poly
+  `0x07`) while blocking C5MK-only over-UART firmware updates (`firmware < 3`).
+- **StarForge signal pipeline retained**: FPVGate scan records stream from
+  `C5SeatSampler` (StarForge's own median/Burst/Kalman pipeline) mapped to
+  10-bit `0..1023` via `C5HopRadio::toRssi10()`; USB RotorHazard API 36 stays
+  live concurrently.

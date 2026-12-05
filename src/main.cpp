@@ -81,7 +81,7 @@ void setup() {
                   seatFrequencyChanged, nullptr);
   multiNode.setIdentity(SF_FW_VERSION, "ESP32-C5", __DATE__, __TIME__);
   sampler.begin(&multiNode);
-  sfLink.begin(&multiNode);
+  sfLink.begin(&multiNode, &sampler);
 
   // Give every seat a Raceband channel at start-up. RotorHazard's node init
   // reads READ_FREQUENCY and refuses a node that answers 0 ("Unable to read

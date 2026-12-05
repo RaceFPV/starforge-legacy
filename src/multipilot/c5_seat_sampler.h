@@ -35,6 +35,15 @@ public:
     // Visit up to kSeatsPerTick enabled seats. Call as often as possible.
     void tick();
 
+    // Radio handle (used by the FPVGate UART link for G,<gain>).
+    C5HopRadio* radio() { return &radio_; }
+
+    // Per-sweep snapshot for the FPVGate UART scan-record stream.
+    uint32_t sweepCount() const { return sweepCount_; }
+    uint8_t lastValidMask() const { return lastValidMask_; }
+    const uint16_t* lastRssi10() const { return lastRssi10_; }
+    const uint32_t* lastSampleUs() const { return lastSampleUs_; }
+
     // Seats visited per tick: a full sweep is ~1-2 ms of loop time at the
     // 150 us settle, which keeps the host's serial reads timely and gives
     // every seat a reading at about 1 kHz - the rate eight-pilot runs have
@@ -107,6 +116,11 @@ private:
     C5HopRadio radio_;
     SeatFilter filters_[SeatEngine::kMaxSeats];
     unsigned next_ = 0;
+
+    uint32_t sweepCount_ = 0;
+    uint8_t lastValidMask_ = 0;
+    uint16_t lastRssi10_[SeatEngine::kMaxSeats] = {};
+    uint32_t lastSampleUs_[SeatEngine::kMaxSeats] = {};
 };
 
 }  // namespace mp

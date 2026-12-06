@@ -14,7 +14,7 @@ jobs:
       matrix:
         os: [macos-latest, windows-latest]
     
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ (matrix.os == 'macos-latest' && fromJSON(vars.MAC_RUNNER || '"macos-latest"')) || (matrix.os == 'windows-latest' && fromJSON(vars.WIN_RUNNER || '"windows-latest"')) || matrix.os }}
     
     steps:
     - name: Clean up any stale repository state

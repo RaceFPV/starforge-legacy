@@ -79,7 +79,10 @@ void setup() {
 #if SF_SEAT_COUNT > 1
   multiNode.begin(SF_SEAT_COUNT, ENTER_RSSI, EXIT_RSSI, serialWrite, nullptr,
                   seatFrequencyChanged, nullptr);
-  multiNode.setIdentity(SF_FW_VERSION, "ESP32-C5", __DATE__, __TIME__);
+  // Generic C5 node proctype: says only that every seat is an ESP32-C5
+  // receiver reachable through the standard node protocol (including the
+  // scan path: WRITE_FREQUENCY / READ_FREQUENCY / READ_LAP_PASS_STATS).
+  multiNode.setIdentity(SF_FW_VERSION, "c5_generic", __DATE__, __TIME__);
   sampler.begin(&multiNode);
   sfLink.begin(&multiNode, &sampler);
 

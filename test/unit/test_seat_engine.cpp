@@ -90,7 +90,7 @@ struct NodeUnderTest {
 RhNode makeNode(NodeUnderTest* t, unsigned seats = 8) {
     RhNode node;
     node.begin(seats, 120, 100, captureWrite, &t->cap, captureFreq, &t->freq);
-    node.setIdentity("2.1.0", "ESP32-C5", "Nov 27 2026", "00:00:00");
+    node.setIdentity("2.1.0", "c5_generic", "Nov 27 2026", "00:00:00");
     return node;
 }
 

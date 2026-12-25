@@ -96,7 +96,7 @@ command. The node must never emit unsolicited bytes on this port.
 | `0x3D READ_FW_VERSION` | 16 bytes, ASCII, NUL padded ("2.1.0") |
 | `0x3E READ_FW_BUILDDATE` | 16 bytes, e.g. "Nov 27 2026" |
 | `0x3F READ_FW_BUILDTIME` | 16 bytes, e.g. "12:00:00" |
-| `0x40 READ_FW_PROCTYPE` | 16 bytes, "ESP32-C5" |
+| `0x40 READ_FW_PROCTYPE` | 16 bytes, "c5_generic" (see §7) |
 | `0x11 READ_RHFEAT_FLAGS` | two bytes; `0x0000` is correct for this node |
 | `0x00 READ_ADDRESS` | one byte (retained for old mock tools; 0x08 today) |
 
@@ -383,8 +383,17 @@ distance for the same reason.
   register test for API ≥ 36 after every frequency write, retries the whole
   write five times and then emits "Failed to set frequency on node N". Bumping
   the level without the handler breaks every seat change.
-- `SF_FW_VERSION` to `2.1.0`; `READ_FW_PROCTYPE` to `ESP32-C5` on these builds
-  so the UI names the board correctly.
+- `SF_FW_VERSION` to `2.1.0`; `READ_FW_PROCTYPE` to `c5_generic` on these
+  builds. This is a generic value any ESP32-C5 node firmware can report: it
+  says only that the seats are C5 receivers reachable through the standard
+  node protocol, including the Band Scanner path (`WRITE_FREQUENCY` per
+  seat, `READ_FREQUENCY` confirmation, and at API >= 32 `READ_LAP_PASS_STATS`
+  with the RSSI byte and `loopUs`). It does not claim one of the firmware-
+  specific scanner protocols (FPVGate / Widscan58), so a server that knows
+  those by name falls back to the generic seat scan rather than guessing.
+  Proposed upstream so RotorHazard's C5-module detection can accept it
+  without a vendor-name whitelist (currently `is_esp32_proctype()` in
+  `src/server/util/esp32flasher.py` names Widscan58/FPVGate explicitly).
 - Single-seat targets keep API 35 and their current behaviour unchanged.
 
 ## 8. Build configuration

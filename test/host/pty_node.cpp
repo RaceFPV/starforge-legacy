@@ -107,7 +107,7 @@ int main(int argc, char** argv) {
     mp::RhNode node;
     st.node = &node;
     node.begin(kSeats, 120, 100, onWrite, &st, onFrequency, &st);
-    node.setIdentity("2.1.0", "ESP32-C5", "Nov 27 2026", "00:00:00");
+    node.setIdentity("2.1.0", "c5_generic", "Nov 27 2026", "00:00:00");
     writeState(st);
     fprintf(stderr, "node on %s\n", slaveName);
 

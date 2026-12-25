@@ -75,7 +75,7 @@ private:
     unsigned selected_ = 0;
 
     char version_[17] = "2.0.4";
-    char proctype_[17] = "ESP32-C5";
+    char proctype_[17] = "c5_generic";
     char buildDate_[17] = "";
     char buildTime_[17] = "";
 };

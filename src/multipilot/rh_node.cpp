@@ -315,8 +315,9 @@ void RhNode::handleRead(uint32_t nowUs) {
             break;
 
         case READ_NODE_SLOTIDX:
-            // One processor holds every seat, so its own slot index is 0.
-            sendByte(0);
+            // The doc: "same as the current seat" (one processor owns every
+            // seat; the reference firmware returns the node index here).
+            sendByte((uint8_t)selected_);
             break;
 
         case READ_FW_VERSION:

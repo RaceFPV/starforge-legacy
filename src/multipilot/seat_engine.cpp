@@ -24,8 +24,10 @@ void SeatEngine::begin(unsigned seatCount, uint8_t defaultEnter, uint8_t default
 void SeatEngine::setFrequency(unsigned seat, uint16_t mhz, uint32_t nowUs) {
     if (seat >= count_) return;
     Seat& s = seats_[seat];
-    s.frequency = isOff(mhz) ? 0 : mhz;
-    if (s.frequency != 0) programmed_++;
+    // The written value is kept exactly: 1111 means "not used" and RotorHazard
+    // reads it back to confirm the write, like any other frequency.
+    s.frequency = mhz;
+    if (!isOff(mhz)) programmed_++;
     resetDetection(s, nowUs);
 }
 
@@ -40,7 +42,6 @@ void SeatEngine::forceEndCrossing(unsigned seat) {
     Seat& s = seats_[seat];
     s.crossing = false;
     s.ending = false;
-    s.shownCrossing = false;
     s.provisional = false;
 }
 
@@ -49,7 +50,7 @@ uint16_t SeatEngine::frequency(unsigned seat) const {
 }
 
 bool SeatEngine::enabled(unsigned seat) const {
-    return seat < count_ && seats_[seat].frequency != 0;
+    return seat < count_ && !isOff(seats_[seat].frequency);
 }
 
 uint8_t SeatEngine::enter(unsigned seat) const {
@@ -63,7 +64,10 @@ uint8_t SeatEngine::exit(unsigned seat) const {
 void SeatEngine::resetDetection(Seat& s, uint32_t nowUs) {
     s.crossing = false;
     s.ending = false;
-    s.shownCrossing = false;
+    // Node peak/nadir are "since the frequency was set" (doc): a retune starts
+    // them over from the same values a fresh seat has.
+    s.peak = 1;
+    s.nadir = 254;
     s.peakFirstUs = s.peakLastUs = s.passUs = 0;
     s.quiet = false;
     s.quietSinceUs = 0;
@@ -130,7 +134,7 @@ void SeatEngine::recordExtrema(Seat& s, uint8_t level, uint32_t nowUs) {
     } else if (level == s.pendingNadir.rssi) {
         s.pendingNadir.lastUs = nowUs;
     }
-    if (!s.crossing && s.frequency != 0) {
+    if (!s.crossing && !isOff(s.frequency)) {
         // Pass nadir: the lowest level since the last pass ended.
         if (level < s.passNadir) s.passNadir = level;
     }
@@ -139,7 +143,7 @@ void SeatEngine::recordExtrema(Seat& s, uint8_t level, uint32_t nowUs) {
 void SeatEngine::sample(unsigned seat, uint8_t level, uint32_t nowUs) {
     if (seat >= count_) return;
     Seat& s = seats_[seat];
-    if (s.frequency == 0) return;
+    if (isOff(s.frequency)) return;
 
     if (s.haveSample) {
         uint32_t delta = nowUs - s.lastSampleUs;
@@ -225,7 +229,7 @@ void SeatEngine::detect(Seat& s, uint8_t level, uint32_t nowUs) {
             s.ending = true;
             s.endingUs = nowUs;
         } else if ((nowUs - s.endingUs) >= detect_.mergeUs) {
-            endPass(s, nowUs);
+            endPass(s);
         }
     } else {
         // Back over the exit threshold: the same pass, multipath dip over.
@@ -233,7 +237,7 @@ void SeatEngine::detect(Seat& s, uint8_t level, uint32_t nowUs) {
     }
 }
 
-void SeatEngine::endPass(Seat& s, uint32_t nowUs) {
+void SeatEngine::endPass(Seat& s) {
     if (s.provisional) {
         // A VTX blink that crossed EnterAt and fell back inside Reject::holdUs.
         s.provisional = false;
@@ -249,8 +253,6 @@ void SeatEngine::endPass(Seat& s, uint32_t nowUs) {
     s.lap = (uint8_t)(s.lap + 1);
     s.crossing = false;
     s.ending = false;
-    s.shownCrossing = true;
-    s.shownUntilUs = nowUs + kCrossingHoldUs;
     // The next pass's nadir starts from here.
     s.passNadir = 254;
 }
@@ -262,18 +264,18 @@ SeatView SeatEngine::view(unsigned seat, uint32_t nowUs) const {
     v.frequency = s.frequency;
     v.enter = s.enter;
     v.exit = s.exit;
-    v.rssi = s.frequency == 0 ? 1 : shownLevel(s, nowUs);
+    v.rssi = isOff(s.frequency) ? 1 : shownLevel(s, nowUs);
     if (v.rssi == 0) v.rssi = 1;
     v.peak = s.peak;
     v.nadir = s.nadir;
     v.passPeak = s.passPeak;
     v.passNadir = s.passNadir;
     v.lap = s.lap;
-    // A live crossing, or the 250 ms hold that follows a pass so a 50 Hz
-    // poll cannot miss it.
-    v.crossing = s.crossing ||
-                 (s.shownCrossing && (int32_t)(s.shownUntilUs - nowUs) > 0);
-    v.enabled = s.frequency != 0;
+    // The live crossing state: the doc's 0x0E flags bit 0 ("pass in
+    // progress"). It drops as soon as the pass ends; the pass itself is still
+    // reported through the lap count and ms-since-peak in 0x0D.
+    v.crossing = s.crossing;
+    v.enabled = !isOff(s.frequency);
     if (s.passUs != 0) {
         uint32_t since = (nowUs - s.passUs) / 1000;
         v.msSincePass = since > 65535 ? 65535 : (uint16_t)since;

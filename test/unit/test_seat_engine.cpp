@@ -173,11 +173,32 @@ static void testMultinodeAndRegister() {
     feedCmd(node, 0x04, 7 * MS);
     CHECK(t.cap.bytes[0] == 0);
 
-    // 1111 disables the seat and reports frequency 0.
+    // 1111 means "not used": stored and read back like any other frequency
+    // (RotorHazard validates the write), the seat is simply disabled.
     uint8_t off[2]; freqPayload(1111, off);
     feedWrite(node, 0x51, off, 2, 8 * MS);
     CHECK(!node.engine().enabled(0));
-    CHECK(node.engine().frequency(0) == 0);
+    CHECK(node.engine().frequency(0) == 1111);
+    t.cap.len = 0;
+    feedCmd(node, 0x03, 9 * MS);
+    CHECK(t.cap.len == 3);
+    CHECK((t.cap.bytes[0] << 8 | t.cap.bytes[1]) == 1111);
+    t.cap.len = 0;
+    feedCmd(node, 0x04, 10 * MS);
+    CHECK(t.cap.bytes[0] == 0);   // a disabled seat cannot receive
+
+    // The slot index follows the current seat (doc: "same as the current seat").
+    uint8_t slot5 = 5;
+    feedWrite(node, 0x7A, &slot5, 1, 11 * MS);
+    t.cap.len = 0;
+    feedCmd(node, 0x3C, 12 * MS);
+    CHECK(t.cap.len == 2);
+    CHECK(t.cap.bytes[0] == 5);
+    uint8_t slot0 = 0;
+    feedWrite(node, 0x7A, &slot0, 1, 13 * MS);
+    t.cap.len = 0;
+    feedCmd(node, 0x3C, 14 * MS);
+    CHECK(t.cap.bytes[0] == 0);
 }
 
 static void testBadChecksumIsIgnored() {
@@ -209,9 +230,9 @@ static void testPassTiming() {
     SeatView v = engine.view(0, d.nowUs);
     CHECK(v.lap == 1);
     CHECK(v.passPeak >= 219);
-    // The pass ended 300 ms after the level fell; the 250 ms crossing hold is
-    // still running at this point.
-    CHECK(v.crossing);
+    // The pass ended 300 ms after the level fell under ExitAt; the crossing
+    // flag is the live state and has dropped with it.
+    CHECK(!v.crossing);
 
     // Timed at the middle of the peak plateau.
     uint32_t passUs = plateauStart + (plateauEnd - plateauStart) / 2;
@@ -224,7 +245,7 @@ static void testPassTiming() {
     CHECK(!engine.view(0, d.nowUs).crossing);
 }
 
-static void testCrossingFlagHold() {
+static void testCrossingFlagIsLive() {
     SeatEngine engine;
     engine.begin(8, 120, 100);
     engine.setFrequency(0, 5800, 0);
@@ -232,17 +253,19 @@ static void testCrossingFlagHold() {
 
     d.hold(300, 20);
     d.ramp(80, 20, 220);
+    CHECK(engine.view(0, d.nowUs).crossing);   // the pass is in progress
     d.hold(20, 220);
+    CHECK(engine.view(0, d.nowUs).crossing);
     d.ramp(60, 220, 20);
     uint32_t droppedUs = d.nowUs;
 
-    // The level stayed under ExitAt: the pass ends one merge later, and the
-    // crossing flag stays up for 250 ms after that, so a 50 Hz poll sees it.
-    d.hold(320, 20);
-    CHECK(engine.view(0, droppedUs + 320 * MS).crossing);
-    CHECK(engine.view(0, droppedUs + 320 * MS).lap == 1);
-    d.hold(300, 20);
-    CHECK(!engine.view(0, droppedUs + 620 * MS).crossing);
+    // Still in progress through the merge window (the pass ends one merge
+    // after the level fell under ExitAt), then the flag drops with the pass.
+    d.hold(200, 20);
+    CHECK(engine.view(0, droppedUs + 200 * MS).crossing);
+    d.hold(200, 20);
+    CHECK(!engine.view(0, droppedUs + 400 * MS).crossing);
+    CHECK(engine.view(0, droppedUs + 400 * MS).lap == 1);
 }
 
 static void testMultipathDipIsOnePass() {
@@ -297,6 +320,26 @@ static void testShortPassStillCounts() {
     CHECK(engine.view(0, d.nowUs).lap == 1);
 }
 
+static void testNodePeakNadirResetOnRetune() {
+    SeatEngine engine;
+    engine.begin(8, 120, 100);
+    engine.setFrequency(0, 5800, 0);
+    Driver d{engine, 0, 200 * MS};
+
+    d.hold(50, 200);   // a high sample on the old channel
+    d.hold(50, 20);
+    CHECK(engine.view(0, d.nowUs).peak >= 199);
+    CHECK(engine.view(0, d.nowUs).nadir <= 21);
+
+    // Doc: node peak/nadir are "since the frequency was set". A retune starts
+    // them over, and the shown level is RSSI 1 until a sample on the new one.
+    engine.setFrequency(0, 5700, d.nowUs);
+    SeatView v = engine.view(0, d.nowUs);
+    CHECK(v.peak == 1);
+    CHECK(v.nadir == 254);
+    CHECK(v.rssi == 1);
+}
+
 static void testDisabledSeatIsSilent() {
     SeatEngine engine;
     engine.begin(8, 120, 100);
@@ -340,6 +383,13 @@ static void testPassStatsLayout() {
     for (int i = 0; i < 300; ++i) { node.sample(0, 20, nowUs); nowUs += MS; }
     for (int i = 0; i < 60; ++i) { node.sample(0, 20 + i * 3, nowUs); nowUs += MS; }
     for (int i = 0; i < 20; ++i) { node.sample(0, 220, nowUs); nowUs += MS; }
+
+    // In the middle of the pass: 0x0E flags bit 0 says "pass in progress".
+    t.cap.len = 0;
+    feedCmd(node, 0x0E, nowUs);
+    CHECK(t.cap.len == 9);
+    CHECK((t.cap.bytes[0] & 0x01) != 0);
+
     for (int i = 0; i < 60; ++i) { node.sample(0, 220 - i * 3, nowUs); nowUs += MS; }
     for (int i = 0; i < 400; ++i) { node.sample(0, 20, nowUs); nowUs += MS; }
 
@@ -354,6 +404,7 @@ static void testPassStatsLayout() {
     t.cap.len = 0;
     feedCmd(node, 0x0E, nowUs);
     CHECK(t.cap.len == 9);
+    CHECK((t.cap.bytes[0] & 0x01) == 0);  // the pass ended: the flag is live
     CHECK(checksum(t.cap.bytes, 8) == t.cap.bytes[8]);
 }
 
@@ -362,10 +413,11 @@ int main() {
     testMultinodeAndRegister();
     testBadChecksumIsIgnored();
     testPassTiming();
-    testCrossingFlagHold();
+    testCrossingFlagIsLive();
     testMultipathDipIsOnePass();
     testVtxSwitchOnIsNotAPass();
     testShortPassStillCounts();
+    testNodePeakNadirResetOnRetune();
     testDisabledSeatIsSilent();
     testExtremumOrder();
     testPassStatsLayout();

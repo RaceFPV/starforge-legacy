@@ -8,9 +8,9 @@
 // The detection rules are the behaviour RotorHazard itself expects from a
 // multi-node board (and what C5MK documents): a pass ends only after the level
 // has stayed under the exit threshold for a while (multipath), it is timed at
-// the middle of its peak plateau, the crossing flag stays visible for 250 ms so
-// a 50 Hz poll cannot miss a short pass, and a VTX switching on - a jump off the
-// noise floor in a few ms - is not a pass.
+// the middle of its peak plateau, the crossing flag is the live "pass in
+// progress" state (the 0x0E flags bit 0), and a VTX switching on - a jump off
+// the noise floor in a few ms - is not a pass.
 #ifndef MP_SEAT_ENGINE_H
 #define MP_SEAT_ENGINE_H
 
@@ -47,7 +47,7 @@ struct SeatView {
     uint8_t passPeak = 1;  // peak of the last pass
     uint8_t passNadir = 254;
     uint8_t lap = 0;       // wraps at 256
-    bool crossing = false;
+    bool crossing = false; // live: a pass is in progress (0x0E flags bit 0)
     bool enabled = false;
     uint16_t msSincePass = 0;
     uint16_t loopUs = 0;   // interval since this seat's previous sample
@@ -56,8 +56,6 @@ struct SeatView {
 class SeatEngine {
 public:
     static constexpr unsigned kMaxSeats = 8;
-    // The crossing flag stays set this long after a pass ends.
-    static constexpr uint32_t kCrossingHoldUs = 250000;
     // A frequency change restarts the filters: no crossing starts for this long.
     static constexpr uint32_t kFrequencySettleUs = 100000;
     // Shown level: the highest sample of each 25 ms bucket over 250 ms.
@@ -69,8 +67,10 @@ public:
     unsigned seats() const { return count_; }
 
     // -- settings (protocol writes) --------------------------------------
-    // 0 or 1111 disables the seat. Any change clears detection state, because
-    // the first samples after a retune are meaningless.
+    // 0 or 1111 means the seat is not used. The value is kept and read back
+    // as written (RotorHazard validates 1111 like any other frequency); the
+    // seat is just disabled. Any change clears detection state, because the
+    // first samples after a retune are meaningless.
     void setFrequency(unsigned seat, uint16_t mhz, uint32_t nowUs);
     void setThresholds(unsigned seat, uint8_t enter, uint8_t exit);
     void forceEndCrossing(unsigned seat);
@@ -129,8 +129,6 @@ private:
         uint32_t passUs = 0;
         bool ending = false;
         uint32_t endingUs = 0;
-        bool shownCrossing = false;
-        uint32_t shownUntilUs = 0;
 
         uint32_t settleUntilUs = 0;
         uint32_t lastSampleUs = 0;
@@ -159,7 +157,7 @@ private:
     void showLevel(Seat& seat, uint8_t level, uint32_t nowUs);
     uint8_t shownLevel(const Seat& seat, uint32_t nowUs) const;
     void detect(Seat& seat, uint8_t level, uint32_t nowUs);
-    void endPass(Seat& seat, uint32_t nowUs);
+    void endPass(Seat& seat);
 };
 
 }  // namespace mp

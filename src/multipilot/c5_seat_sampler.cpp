@@ -49,7 +49,8 @@ void C5SeatSampler::tick() {
         }
 #endif
         SeatFilter& filter = filters_[seat];
-        if (freq == 0) {
+        // 1111 is "not used" (stored and read back as written, but not tuned).
+        if (freq == 0 || freq == 1111) {
             filter.started = false;
             continue;
         }

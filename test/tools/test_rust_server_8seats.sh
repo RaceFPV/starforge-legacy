@@ -35,7 +35,8 @@ mkdir -p "$WORK/build"
 g++ -std=c++17 -O2 -I "$ROOT/src" -o "$WORK/build/pty_node" \
     "$ROOT/test/host/pty_node.cpp" \
     "$ROOT/src/multipilot/seat_engine.cpp" \
-    "$ROOT/src/multipilot/rh_node.cpp" -lutil || exit 1
+    "$ROOT/src/multipilot/rh_node.cpp" \
+    "$ROOT/test/unit/bench_stub.cpp" -lutil || exit 1
 
 echo "== starting the node"
 "$WORK/build/pty_node" --port-file "$WORK/port" --state "$WORK/state.json" \

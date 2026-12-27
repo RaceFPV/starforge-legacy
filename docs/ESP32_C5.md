@@ -16,13 +16,11 @@ See [Bench checklist](#bench-checklist) before racing on it.
 | `esp32-c5-zero` | Waveshare ESP32-C5-Zero | Onboard antenna by default; build with `-DC5_ANT_EXTERNAL=1` for the IPEX connector (GPIO26). RGB LED on GPIO27. |
 | `esp32-c5-xiao` | Seeed Studio XIAO ESP32-C5 | Native USB-C, 8 MB flash. **Fit the u.FL antenna** (the board is deaf without it); a 5.8 GHz antenna beats the bundled dual-band one for our use. Plain LED on GPIO27 (no WS2812). |
 
-```bash
-pio run -e esp32-c5-zero --target upload
-```
-
-Flashing needs esptool 4.8.1 or later (the browser flasher at
-<https://starforge.racefpv.io/> bundles a supporting esptool-js). The C5's
-bootloader goes at **0x2000**, not 0x0.
+Flash the XIAO (`esp32-c5-xiao`) from the browser at
+<https://starforge.racefpv.io/> — **Device → starforge-legacy — C5 daughterboard**.
+The DevKitC and Zero are not in the flasher; build and flash them with PlatformIO
+(e.g. `pio run -e esp32-c5-zero --target upload`). The C5's bootloader goes at
+**0x2000**, not 0x0; CLI flashing needs esptool 4.8.1 or later.
 
 ## Channels
 

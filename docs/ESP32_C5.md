@@ -165,10 +165,11 @@ esp-sdr, C5VRX or double-ESP-resso was read or used.
 
 ## Preparing a node
 
-Flash the board with the StarForge flasher (the desktop app in `flash_tool/`,
-which bundles esptool for macOS, Windows and Linux) before it goes on the timer.
-It already writes the C5 parts to the right addresses: bootloader `0x2000`,
-partitions `0x8000`, app `0x10000`.
+Flash the board with the StarForge flasher — the [browser flasher](https://starforge.racefpv.io/)
+(Device → starforge-legacy — C5 daughterboard; covers the XIAO over the C5's own
+USB) or the desktop app in `flash_tool/` (bundles esptool for macOS, Windows and
+Linux) — before it goes on the timer. Both write the C5 parts to the right
+addresses: bootloader `0x2000`, partitions `0x8000`, app `0x10000`.
 
 Once flashed, plugging the board into the RotorHazard host is the whole setup -
 it appears as `/dev/ttyACM0` (`/dev/serial/by-id/usb-Espressif*` is more stable

@@ -13,21 +13,12 @@ RotorHazard node firmware. On boot the device speaks the RotorHazard node serial
 
 ## Flash
 
-Use the [browser flasher](https://starforge.racefpv.io/) — **Device → starforge-legacy — C5 daughterboard** for the ESP32-C5 XIAO, then *Connect & flash* (desktop Chrome or Edge, WebSerial, nothing to install). Every release also ships one firmware zip per board (`StarForge-<board>.zip`); that is what the flasher serves.
-
-For the other boards, use PlatformIO or esptool:
-
-```bash
-pio run -e <env> --target upload
-```
+Flash from the browser at **<https://starforge.racefpv.io/>** — **Device → starforge-legacy — C5 daughterboard** for the ESP32-C5 XIAO, then *Connect & flash* (desktop Chrome or Edge, WebSerial, nothing to install). The C5 is flashed over its own USB-C. Every release ships one firmware zip per board (`StarForge-<board>.zip`); that is what the flasher serves.
 
 ## Build
 
-
-
 ```bash
 pio run -e esp32-c3-supermini
-pio run -e esp32-c3-supermini --target upload
 ```
 
 GitHub Actions builds every board when a release is published, and checks that the firmware compiles on pull requests.

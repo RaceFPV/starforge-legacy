@@ -20,12 +20,9 @@ See [Bench checklist](#bench-checklist) before racing on it.
 pio run -e esp32-c5-zero --target upload
 ```
 
-Flashing needs esptool 4.8.1 or later. The desktop flasher's bundled esptool
-has been bumped to v4.8.1 in `flash_tool/download-esptool.sh`; re-run it (or
-let the flasher workflow run it) before shipping a flasher build. The C5's
+Flashing needs esptool 4.8.1 or later (the browser flasher at
+<https://starforge.racefpv.io/> bundles a supporting esptool-js). The C5's
 bootloader goes at **0x2000**, not 0x0.
-
-The flasher's custom RX5808 pin option does nothing on these builds.
 
 ## Channels
 
@@ -165,11 +162,10 @@ esp-sdr, C5VRX or double-ESP-resso was read or used.
 
 ## Preparing a node
 
-Flash the board with the StarForge flasher — the [browser flasher](https://starforge.racefpv.io/)
+Flash the board with the [browser flasher](https://starforge.racefpv.io/)
 (Device → starforge-legacy — C5 daughterboard; covers the XIAO over the C5's own
-USB) or the desktop app in `flash_tool/` (bundles esptool for macOS, Windows and
-Linux) — before it goes on the timer. Both write the C5 parts to the right
-addresses: bootloader `0x2000`, partitions `0x8000`, app `0x10000`.
+USB) before it goes on the timer. It writes the C5 parts to the right addresses:
+bootloader `0x2000`, partitions `0x8000`, app `0x10000`.
 
 Once flashed, plugging the board into the RotorHazard host is the whole setup -
 it appears as `/dev/ttyACM0` (`/dev/serial/by-id/usb-Espressif*` is more stable

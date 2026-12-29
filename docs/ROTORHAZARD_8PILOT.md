@@ -476,7 +476,7 @@ release, with no hardware attached.
 | P5 | Bench validation, docs, 2.1.0 release | **open** — §9.3 checklist |
 
 P1 and P2 landed behind `SF_SEAT_COUNT`, so the refactor cannot break the
-C3/C6/S2/S3 builds.
+C3/C6/S3 builds.
 
 ## 11. Provenance
 

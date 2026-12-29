@@ -30,13 +30,11 @@ pio run -e esp32-c3-supermini
 
 GitHub Actions builds every board when a release is published; on pull requests it runs the tests and compiles every board.
 
-Other environments: `esp32-c3`, `esp32-c3-zero`, `esp32-c6`, `esp32dev`, `esp32dev-2mb`, `esp32-s3`, `esp32-s3-t-energy`, `esp32-s2`, `nuclearcounter`, `esp32-c5`, `esp32-c5-zero`, `esp32-c5-xiao`.
+Other environments: `esp32-c3`, `esp32-c3-zero`, `esp32-c6`, `esp32dev`, `esp32dev-2mb`, `esp32-s3`, `esp32-s3-t-energy`, `nuclearcounter`, `esp32-c5`, `esp32-c5-zero`, `esp32-c5-xiao`.
 
 The `esp32-c5`, `esp32-c5-zero` and `esp32-c5-xiao` builds have no RX5808 pins: the C5 receives the VTX itself. See [docs/ESP32_C5.md](docs/ESP32_C5.md).
 
 Tests, no hardware needed: `bash test/unit/run.sh` (needs g++). The others are in [test/tools](test/tools/README_ROTORHAZARD.md).
-
-`esp32-s2` has no working default pins (an S2 has no GPIO23 and no ADC on GPIO34): it needs pins stored in NVS, or its own block in `config.h`.
 
 Pin maps live in `src/config/config.h`. ESP32-C3 SuperMini defaults:
 

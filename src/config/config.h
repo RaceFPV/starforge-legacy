@@ -97,15 +97,16 @@
   #define RX5808_CLK_PIN      12
   #define RX5808_SEL_PIN      10
   #define STATUS_LED_PIN      2
-#else
-  // ESP32-WROOM-32 boards. The esp32-s2 build lands here too, but an S2 has no
-  // GPIO23 and no ADC on GPIO34: it only works with pins stored in NVS.
+#elif defined(CONFIG_IDF_TARGET_ESP32) || !defined(ARDUINO)
+  // ESP32-WROOM-32 boards (and host builds, which only need some pins).
   #define RSSI_INPUT_PIN      34
   #define RX5808_DATA_PIN     23
   #define RX5808_CLK_PIN      18
   #define RX5808_SEL_PIN      5
   #undef UART_BAUD_RATE
   #define UART_BAUD_RATE      115200
+#else
+  #error "No pins for this board: add a block here"
 #endif
 
 #ifndef STATUS_LED_WS2812

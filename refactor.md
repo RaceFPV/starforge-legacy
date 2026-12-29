@@ -27,8 +27,8 @@ stable, and raise anything very concerning.
 
 One-seat boards (RX5808):
 
-- **RSSI updated about four times a second** where the ADC ran by DMA (C3, C6, S3,
-  S2): 256-sample frames at 1 kHz, and ESP-IDF hands over only full frames. In a
+- **RSSI updated about four times a second** where the ADC ran by DMA (C3, C6,
+  S3): 256-sample frames at 1 kHz, and ESP-IDF hands over only full frames. In a
   simulation of the old code, 0 of 10 passes of 400 ms were counted. Now 1 kHz.
 - **Phantom laps**: a pass within 3 s of the last one was not dropped but kept and
   recorded later.
@@ -62,7 +62,10 @@ RotorHazard's `JUMP_TO_BOOTLOADER`, was answered with bench counters.
 - One-seat boards accept 0 and 1111 MHz as "seat off" and obey `FORCE_END_CROSSING`.
 - They still report API 35, `ESP32_<version>`, `ESP32`, and refuse anything outside
   5645-5945 MHz, as before.
-- S3 and S2 builds no longer set `CORE_DEBUG_LEVEL=3`.
+- S3 builds no longer set `CORE_DEBUG_LEVEL=3`.
+- `esp32-s2` is no longer supported, at the owner's request: its default pins do not
+  exist on that chip, so it never worked as shipped. A board without a pin block in
+  `config.h` is now a build error instead of getting the WROOM pins.
 
 ## Deliberately not changed
 
@@ -77,12 +80,10 @@ RotorHazard's `JUMP_TO_BOOTLOADER`, was answered with bench counters.
 `test/unit/run.sh` (with address and undefined-behaviour sanitizers; two of the tests
 run the whole firmware on a simulated board), StarForgeOS `test/compat` and `test/web`
 against this tree, the real `rh-server` with an eight-seat and a one-seat node on a
-PTY, the mock server, and all 13 environments plus `SF_BENCH=1` and a C5 with an RX5808.
+PTY, the mock server, and all 12 environments plus `SF_BENCH=1` and a C5 with an RX5808.
 
 ## Not verified
 
 - **Anything on hardware.** First: a one-seat C3 (`0x0D` loop time near 1000 us, levels
   as before, laps), then a C5 (rate near 1 kHz per seat, levels unchanged).
-- `esp32-s2` has unusable default pins (GPIO23 does not exist, GPIO34 has no ADC). It
-  did before; the right pins are the owner's to choose.
 - All boards but the C5 build against the framework's moving `stable` release.

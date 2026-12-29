@@ -1,7 +1,7 @@
 // StarForge / FPVGate UART link - node side.
 //
-// A second transport for the same eight-seat engine. USB CDC still speaks the
-// RotorHazard node protocol (API 36); UART1 auto-detects and speaks either:
+// A second transport for the same engine. USB still speaks the RotorHazard node
+// protocol, and nothing here may ever write to it; UART1 auto-detects and speaks either:
 //   - StarForge binary link (sflink, 0xA5 0x5A + CRC-16) for StarForgeOS hosts
 //   - FPVGate C5 link (Q/F/G/P text commands + 0xA5 'M' binary scan records)
 //     for FPVGate hosts (compatible with Louis Hitchcock's FPVGate C5Link
@@ -15,7 +15,7 @@
 #ifndef MP_SF_LINK_H
 #define MP_SF_LINK_H
 
-#include <Arduino.h>
+#include <stdint.h>
 
 #include "multipilot/fpvgate_proto.h"
 
@@ -26,7 +26,7 @@ class C5SeatSampler;
 
 class SfLinkNode {
 public:
-    void begin(mp::RhNode* node, mp::C5SeatSampler* sampler = nullptr);
+    void begin(mp::RhNode* node, mp::C5SeatSampler* sampler);
 
     // Call from loop(), as often as possible.
     void tick();
@@ -55,6 +55,9 @@ private:
     static constexpr uint8_t MAX_PAYLOAD = 48;
 
     void listen(uint8_t pair);
+    void adopt(PeerProto proto);
+    bool adopted() const { return proto_ != PeerProto::None; }
+    void setSeat(uint8_t seat, uint16_t mhz, uint32_t now);
     void handle(uint8_t type, uint8_t seq, const uint8_t* p, uint8_t n);
     void send(uint8_t type, const uint8_t* p, uint8_t n);
     void nak(uint8_t code);
@@ -66,12 +69,11 @@ private:
     void handleFpvCommand(const fpvgate::ParsedCmd& cmd, uint32_t nowUs);
     void sendFpvStatus(const char* stateOverride = nullptr);
     void serviceFpvGate(uint32_t nowUs);
-    uint8_t currentGain() const;
 
     mp::RhNode* node_ = nullptr;
     mp::C5SeatSampler* sampler_ = nullptr;
     uint8_t pair_ = 0;
-    bool adopted_ = false;
+    bool open_ = false;
     PeerProto proto_ = PeerProto::None;
     uint32_t probeSinceMs_ = 0;
     uint32_t lastRxMs_ = 0;

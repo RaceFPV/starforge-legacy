@@ -1,4 +1,5 @@
-// Host stand-in for an eight-seat StarForge C5 node, on a PTY.
+// Host stand-in for a StarForge node, on a PTY: the eight-seat C5, or a
+// single-seat RX5808 board with --single.
 //
 // Compiles the exact portable protocol + seat engine the firmware runs, so the
 // real RotorHazard server can be tested against it with no hardware:
@@ -25,11 +26,10 @@
 #include <string>
 #include <vector>
 
+#include "config/config.h"
 #include "multipilot/rh_node.h"
 
 namespace {
-
-constexpr unsigned kSeats = 8;
 
 uint32_t nowUs() {
     struct timespec ts;
@@ -74,9 +74,11 @@ void onFrequency(void* ctx, unsigned seat, uint16_t mhz) {
 int main(int argc, char** argv) {
     const char* portFile = "/tmp/rh-node.pipe";
     const char* stateFile = "/tmp/rh-node.state";
+    bool single = false;
     for (int i = 1; i < argc; ++i) {
         if (strcmp(argv[i], "--port-file") == 0 && i + 1 < argc) portFile = argv[++i];
         else if (strcmp(argv[i], "--state") == 0 && i + 1 < argc) stateFile = argv[++i];
+        else if (strcmp(argv[i], "--single") == 0) single = true;
     }
 
     int master = -1;
@@ -106,8 +108,16 @@ int main(int argc, char** argv) {
 
     mp::RhNode node;
     st.node = &node;
-    node.begin(kSeats, 120, 100, onWrite, &st, onFrequency, &st);
-    node.setIdentity("2.1.0", "c5_generic", "Nov 27 2026", "00:00:00");
+    const unsigned seats = single ? 1 : 8;
+    node.begin(seats, 120, 100, onWrite, &st, onFrequency, &st);
+    if (single) {   // as src/main.cpp sets each board up
+        node.setIdentity("ESP32_" SF_FW_VERSION, "ESP32", __DATE__, __TIME__);
+        node.setReceiver(35, RX5808_MIN_MHZ, RX5808_MAX_MHZ);
+        node.engine().showLive();
+        node.engine().setFrequency(0, RX5808_DEFAULT_MHZ, nowUs());
+    } else {
+        node.setIdentity(SF_FW_VERSION, "c5_generic", __DATE__, __TIME__);
+    }
     writeState(st);
     fprintf(stderr, "node on %s\n", slaveName);
 
@@ -151,7 +161,7 @@ int main(int argc, char** argv) {
                 }
             }
             node.sample(seat, level, t);
-            seat = (seat + 1) % kSeats;
+            seat = (seat + 1) % seats;
         }
 
         usleep(200);

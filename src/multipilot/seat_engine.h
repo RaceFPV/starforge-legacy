@@ -1,6 +1,6 @@
-// Eight-seat RotorHazard timing engine for one ESP32-C5.
+// RotorHazard timing engine, one to eight seats.
 //
-// Portable: no Arduino, no ESP-IDF, no radio. The radio side hands in one
+// Portable: no Arduino, no ESP-IDF, no radio. The receiver side hands in one
 // filtered RSSI level per seat; this decides what RotorHazard reads. That is
 // what lets the host tests and the pty conformance harness drive the exact
 // code the firmware runs.
@@ -31,7 +31,7 @@ struct Reject {
 
 // A pass in a small room dips under the exit threshold and back (multipath).
 // A crossing therefore ends only once the level has stayed under it for
-// mergeUs; back over the enter threshold sooner is the same pass.
+// mergeUs; back over it sooner is the same pass.
 struct Detect {
     uint32_t mergeUs = 300000;
 };
@@ -41,15 +41,16 @@ struct SeatView {
     uint16_t frequency = 0;
     uint8_t enter = 120;
     uint8_t exit = 100;
-    uint8_t rssi = 1;      // highest level of about the last 250 ms
-    uint8_t peak = 1;      // node peak since reset (jumps excluded)
+    uint8_t rssi = 1;      // see SeatEngine::showLive()
+    uint8_t peak = 1;      // node peak since reset
     uint8_t nadir = 254;   // node nadir since reset
     uint8_t passPeak = 1;  // peak of the last pass
     uint8_t passNadir = 254;
     uint8_t lap = 0;       // wraps at 256
     bool crossing = false; // live: a pass is in progress (0x0E flags bit 0)
     bool enabled = false;
-    uint16_t msSincePass = 0;
+    uint16_t msSincePass = 0;   // stays at 65535 once it got there
+    uint32_t passUs = 0;   // when the last pass happened, on the node's clock
     uint16_t loopUs = 0;   // interval since this seat's previous sample
 };
 
@@ -65,6 +66,11 @@ public:
     void begin(unsigned seatCount, uint8_t defaultEnter, uint8_t defaultExit);
 
     unsigned seats() const { return count_; }
+
+    // The level a read reports is the highest of the last 250 ms, because one
+    // reading of a hopping radio is unreliable. A receiver that stays on its
+    // channel reports the live level instead.
+    void showLive() { live_ = true; }
 
     // -- settings (protocol writes) --------------------------------------
     // 0 or 1111 means the seat is not used. The value is kept and read back
@@ -116,7 +122,7 @@ private:
         uint32_t bucketId[kShowBuckets] = {};
         bool bucketUsed[kShowBuckets] = {};
 
-        uint8_t rssi = 1;
+        uint8_t rssi = 1;   // the last level
         uint8_t peak = 1;
         uint8_t nadir = 254;
         uint8_t passPeak = 1;
@@ -127,9 +133,14 @@ private:
         uint32_t peakFirstUs = 0;
         uint32_t peakLastUs = 0;
         uint32_t passUs = 0;
+        bool havePass = false;
+        bool passOld = false;   // more than 65.5 s ago
         bool ending = false;
         uint32_t endingUs = 0;
 
+        // The microsecond clock wraps every 71.6 minutes, so no field may be
+        // compared with "now" for longer than half of that. Hence the flags.
+        bool settling = false;
         uint32_t settleUntilUs = 0;
         uint32_t lastSampleUs = 0;
         bool haveSample = false;
@@ -149,6 +160,7 @@ private:
     Seat seats_[kMaxSeats];
     unsigned count_ = 1;
     unsigned programmed_ = 0;
+    bool live_ = false;
     Reject reject_;
     Detect detect_;
 

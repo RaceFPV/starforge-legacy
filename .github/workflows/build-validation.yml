@@ -4,9 +4,9 @@ on:
   pull_request:
     paths:
       - 'src/**'
+      - 'test/**'
       - 'platformio.ini'
       - 'partitions_2mb.csv'
-      - 'sdkconfig.2mb'
       - '.github/workflows/build-validation.yml'
   workflow_dispatch:
 
@@ -17,6 +17,20 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  tests:
+    # Same rule as below: no code from a fork on the self-hosted runners.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted, legacy]
+    timeout-minutes: 10
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+
+    - name: Host tests
+      run: bash test/unit/run.sh
+
   build-validation:
     # This repository is public and a self-hosted runner executes whatever it is
     # handed, so pull request code runs here only when it comes from this

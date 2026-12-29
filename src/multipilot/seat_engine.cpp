@@ -3,6 +3,8 @@
 namespace mp {
 
 namespace {
+constexpr uint32_t kPassOldUs = 65535000u;  // the most a u16 of ms can say
+
 bool isOff(uint16_t mhz) { return mhz == 0 || mhz == 1111; }
 uint8_t clampLevel(int level) {
     if (level < 1) return 1;
@@ -66,14 +68,17 @@ void SeatEngine::resetDetection(Seat& s, uint32_t nowUs) {
     s.ending = false;
     // Node peak/nadir are "since the frequency was set" (doc): a retune starts
     // them over from the same values a fresh seat has.
+    s.rssi = 1;
     s.peak = 1;
     s.nadir = 254;
     s.peakFirstUs = s.peakLastUs = s.passUs = 0;
+    s.havePass = s.passOld = false;
     s.quiet = false;
     s.quietSinceUs = 0;
     s.floorLastUs = 0;
     s.provisional = false;
     s.provisionalUntilUs = 0;
+    s.settling = true;
     s.settleUntilUs = nowUs + kFrequencySettleUs;
     s.passPeak = 1;
     s.passNadir = 254;
@@ -153,9 +158,11 @@ void SeatEngine::sample(unsigned seat, uint8_t level, uint32_t nowUs) {
     s.lastSampleUs = nowUs;
 
     // The radio is not settled yet: keep the bookkeeping, decide nothing.
-    if ((int32_t)(nowUs - s.settleUntilUs) < 0) {
-        return;
+    if (s.settling) {
+        if ((int32_t)(nowUs - s.settleUntilUs) < 0) return;
+        s.settling = false;
     }
+    if (s.havePass && nowUs - s.passUs >= kPassOldUs) s.passOld = true;
 
     level = clampLevel(level);
 
@@ -191,7 +198,7 @@ void SeatEngine::sample(unsigned seat, uint8_t level, uint32_t nowUs) {
     }
 
     showLevel(s, level, nowUs);
-    s.rssi = shownLevel(s, nowUs);
+    s.rssi = level;
     recordExtrema(s, level, nowUs);
     detect(s, level, nowUs);
 }
@@ -250,6 +257,8 @@ void SeatEngine::endPass(Seat& s) {
     // Timed at the middle of the peak plateau, on the node's clock. The host
     // applies its own round-trip correction, so no poll delay is added here.
     s.passUs = s.peakFirstUs + (s.peakLastUs - s.peakFirstUs) / 2;
+    s.havePass = true;
+    s.passOld = false;
     s.lap = (uint8_t)(s.lap + 1);
     s.crossing = false;
     s.ending = false;
@@ -264,8 +273,7 @@ SeatView SeatEngine::view(unsigned seat, uint32_t nowUs) const {
     v.frequency = s.frequency;
     v.enter = s.enter;
     v.exit = s.exit;
-    v.rssi = isOff(s.frequency) ? 1 : shownLevel(s, nowUs);
-    if (v.rssi == 0) v.rssi = 1;
+    v.rssi = isOff(s.frequency) ? 1 : (live_ ? s.rssi : shownLevel(s, nowUs));
     v.peak = s.peak;
     v.nadir = s.nadir;
     v.passPeak = s.passPeak;
@@ -276,9 +284,10 @@ SeatView SeatEngine::view(unsigned seat, uint32_t nowUs) const {
     // reported through the lap count and ms-since-peak in 0x0D.
     v.crossing = s.crossing;
     v.enabled = !isOff(s.frequency);
-    if (s.passUs != 0) {
-        uint32_t since = (nowUs - s.passUs) / 1000;
-        v.msSincePass = since > 65535 ? 65535 : (uint16_t)since;
+    v.passUs = s.passUs;
+    if (s.havePass) {
+        const uint32_t since = nowUs - s.passUs;
+        v.msSincePass = s.passOld || since >= kPassOldUs ? 65535 : (uint16_t)(since / 1000);
     }
     v.loopUs = s.loopUs;
     return v;
@@ -294,7 +303,7 @@ bool SeatEngine::popExtremum(unsigned seat, Extremum* out) {
     bool takePeak;
     if (havePeak && haveNadir) {
         // Oldest first: the host draws its history in order.
-        takePeak = s.pendingPeak.firstUs <= s.pendingNadir.firstUs;
+        takePeak = (int32_t)(s.pendingPeak.firstUs - s.pendingNadir.firstUs) <= 0;
     } else {
         takePeak = havePeak;
     }

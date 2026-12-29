@@ -1,8 +1,16 @@
 #include "multipilot/sf_link.h"
 
+#include "config/config.h"
+
+#if SF_RECEIVER_C5_NATIVE
+
+#include <Arduino.h>
+#if defined(ARDUINO)
+#include <esp_timer.h>
+#endif
+
 #include <cstring>
 
-#include "config/config.h"
 #include "multipilot/c5_seat_sampler.h"
 #include "multipilot/rh_node.h"
 #include "multipilot/seat_engine.h"
@@ -57,6 +65,8 @@ uint16_t crc16(const uint8_t* d, size_t n) {
     return crc;
 }
 
+bool validMhz(uint16_t mhz) { return mhz >= fpvgate::kFreqMin && mhz <= fpvgate::kFreqMax; }
+
 uint32_t nowUs() { return (uint32_t)esp_timer_get_time(); }
 
 }  // namespace
@@ -65,25 +75,40 @@ void SfLinkNode::begin(mp::RhNode* node, mp::C5SeatSampler* sampler) {
     node_ = node;
     sampler_ = sampler;
     activeSeats_ = SF_SEAT_COUNT;
-    probeSinceMs_ = millis();
+#if defined(ARDUINO)  // StarForgeOS's test/compat builds this file on a PC
+    // Big enough that a burst from the host survives a sweep, and a scan record
+    // never makes the sampler wait for the wire.
+    Serial1.setRxBufferSize(1024);
+    Serial1.setTxBufferSize(512);
+#endif
     listen(0);
-    Serial.printf("sf_link: probing GPIO%d/%d, then GPIO%d/%d\n", kPairs[0].rx,
-                  kPairs[0].tx, kPairs[1].rx, kPairs[1].tx);
 }
 
 void SfLinkNode::listen(uint8_t pair) {
     pair_ = pair;
-    adopted_ = false;
-    proto_ = PeerProto::None;
     len_ = 0;
     fpvDecoder_.reset();
+    adopt(PeerProto::None);
+    probeSinceMs_ = millis();
+#if defined(ARDUINO)
+    // Only the pins change. A board with no UART host probes forever, and
+    // reinstalling the driver every second would stall the sampler for it.
+    if (open_ && Serial1.setPins(kPairs[pair].rx, kPairs[pair].tx)) {
+        while (Serial1.available() > 0) Serial1.read();
+        return;
+    }
+    open_ = true;
+#endif
+    Serial1.end();
+    Serial1.begin(921600, SERIAL_8N1, kPairs[pair].rx, kPairs[pair].tx);
+}
+
+void SfLinkNode::adopt(PeerProto proto) {
+    proto_ = proto;
     fpvMode_ = FpvMode::NoFreq;
     fpvMask_ = 0;
     fpvSingleFreq_ = 0;
     fpvSeq_ = 0;
-    probeSinceMs_ = millis();
-    Serial1.end();
-    Serial1.begin(921600, SERIAL_8N1, kPairs[pair].rx, kPairs[pair].tx);
 }
 
 void SfLinkNode::tick() {
@@ -91,7 +116,7 @@ void SfLinkNode::tick() {
 
     // Adopt the pair that speaks; re-probe if the host goes quiet; keep the
     // adopted pair otherwise.
-    if (!adopted_ && ms - probeSinceMs_ >= PROBE_MS) {
+    if (!adopted() && ms - probeSinceMs_ >= PROBE_MS) {
         listen((uint8_t)(pair_ ^ 1));
     }
 
@@ -100,17 +125,7 @@ void SfLinkNode::tick() {
         const uint8_t b = (uint8_t)Serial1.read();
 
         if (decode(b, type, seq, payload, plen)) {
-            if (!adopted_) {
-                adopted_ = true;
-                Serial.printf("sf_link: sflink on GPIO%d/%d\n", kPairs[pair_].rx,
-                              kPairs[pair_].tx);
-            }
-            if (proto_ != PeerProto::SfLink) {
-                proto_ = PeerProto::SfLink;
-                fpvMode_ = FpvMode::NoFreq;
-                fpvMask_ = 0;
-                fpvSingleFreq_ = 0;
-            }
+            if (proto_ != PeerProto::SfLink) adopt(PeerProto::SfLink);
             lastRxMs_ = ms;
             lastSfRxMs_ = ms;
             fpvDecoder_.reset();  // discard any printable CRC bytes of the binary frame
@@ -133,20 +148,9 @@ void SfLinkNode::tick() {
                 continue;
             }
 
-            if (!adopted_) {
-                adopted_ = true;
-                Serial.printf("sf_link: fpvgate on GPIO%d/%d\n", kPairs[pair_].rx,
-                              kPairs[pair_].tx);
-            }
             if (proto_ != PeerProto::FpvGate) {
-                proto_ = PeerProto::FpvGate;
-                fpvMode_ = FpvMode::NoFreq;
-                fpvMask_ = 0;
-                fpvSingleFreq_ = 0;
-                fpvSeq_ = 0;
-#if SF_SEAT_COUNT > 1 && SF_RECEIVER_C5_NATIVE
-                if (sampler_) lastFpvSweep_ = sampler_->sweepCount();
-#endif
+                adopt(PeerProto::FpvGate);
+                lastFpvSweep_ = sampler_->sweepCount();
                 lastFpvEmitUs_ = nowUs();
             }
             lastRxMs_ = ms;
@@ -154,8 +158,7 @@ void SfLinkNode::tick() {
         }
     }
 
-    if (adopted_ && ms - lastRxMs_ > RX_TIMEOUT_MS) {
-        Serial.println("sf_link: host quiet, re-probing");
+    if (adopted() && ms - lastRxMs_ > RX_TIMEOUT_MS) {
         listen((uint8_t)(pair_ ^ 1));
     }
 
@@ -243,24 +246,31 @@ void SfLinkNode::handle(uint8_t type, uint8_t seq, const uint8_t* p, uint8_t n) 
             uint8_t count = p[0];
             if (count < 1) count = 1;
             if (count > SF_SEAT_COUNT) count = SF_SEAT_COUNT;
-            activeSeats_ = count;
-            for (uint8_t i = 0; i < count && (uint8_t)(1 + i * 2 + 1) < n; ++i) {
-                const uint16_t mhz = (uint16_t)((p[1 + i * 2] << 8) | p[2 + i * 2]);
-                node_->engine().setFrequency(i, mhz, now);
+            uint16_t mhz[SF_SEAT_COUNT];
+            uint8_t given = 0;
+            for (; given < count && 2 + given * 2 < n; ++given) {
+                const uint16_t f = (uint16_t)((p[1 + given * 2] << 8) | p[2 + given * 2]);
+                // All or nothing: a refused table changes no seat.
+                if (f != 0 && f != 1111 && !validMhz(f)) { nak(3); return; }
+                mhz[given] = f;
             }
+            activeSeats_ = count;
+            for (uint8_t i = 0; i < given; ++i) setSeat(i, mhz[i], now);
             status(1, 0);
             break;
         }
         case T_SET_FREQ: {
             if (n < 3 || p[0] >= SF_SEAT_COUNT) { nak(2); return; }
             const uint16_t mhz = (uint16_t)((p[1] << 8) | p[2]);
-            if (mhz < 5000 || mhz > 6000) { nak(3); return; }
-            node_->engine().setFrequency(p[0], mhz, now);
+            if (!validMhz(mhz)) { nak(3); return; }
+            setSeat(p[0], mhz, now);
             status(1, 0);
             break;
         }
         case T_SET_THRESHOLDS: {
             if (n < 3 || p[0] >= SF_SEAT_COUNT) { nak(2); return; }
+            // Enter 0 or exit above enter could never end a pass.
+            if (p[1] == 0 || p[2] > p[1]) { nak(4); return; }
             node_->engine().setThresholds(p[0], p[1], p[2]);
             status(1, 0);
             break;
@@ -289,15 +299,10 @@ void SfLinkNode::handle(uint8_t type, uint8_t seq, const uint8_t* p, uint8_t n) 
     (void)seq;
 }
 
-uint8_t SfLinkNode::currentGain() const {
-#if SF_SEAT_COUNT > 1 && SF_RECEIVER_C5_NATIVE
-    if (sampler_ && sampler_->radio()) return sampler_->radio()->rxGain();
-    return C5_RX_GAIN_INDEX;
-#else
-    // Boards without the C5 front end still compile the FPVGate peer protocol,
-    // but there is no gain register to report.
-    return 0;
-#endif
+// A table that names the frequency a seat already has must not restart it: that
+// would throw away a pass in progress.
+void SfLinkNode::setSeat(uint8_t seat, uint16_t mhz, uint32_t now) {
+    if (node_->engine().frequency(seat) != mhz) node_->engine().setFrequency(seat, mhz, now);
 }
 
 void SfLinkNode::sendFpvStatus(const char* stateOverride) {
@@ -313,7 +318,7 @@ void SfLinkNode::sendFpvStatus(const char* stateOverride) {
     if (stateOverride) st = stateOverride;
 
     char line[112];
-    const size_t n = fpvgate::encodeStatus(mhz, currentGain(), st, SF_FW_VERSION,
+    const size_t n = fpvgate::encodeStatus(mhz, sampler_->radio()->rxGain(), st, SF_FW_VERSION,
                                            kBoardName, line, sizeof(line));
     if (n > 0) Serial1.write((const uint8_t*)line, n);
 }
@@ -332,9 +337,7 @@ void SfLinkNode::handleFpvCommand(const fpvgate::ParsedCmd& cmd, uint32_t now) {
             fpvMode_ = FpvMode::Single;
             fpvMask_ = 0;
             fpvSingleFreq_ = cmd.freq;
-            if (node_ && node_->engine().frequency(0) != cmd.freq) {
-                node_->engine().setFrequency(0, cmd.freq, now);
-            }
+            setSeat(0, cmd.freq, now);
             sendFpvStatus("OK");
             break;
 
@@ -343,14 +346,10 @@ void SfLinkNode::handleFpvCommand(const fpvgate::ParsedCmd& cmd, uint32_t now) {
                 sendFpvStatus("ERR_GAIN");
                 break;
             }
-#if SF_SEAT_COUNT > 1 && SF_RECEIVER_C5_NATIVE
-            if (sampler_ && sampler_->radio()) {
-                if (!sampler_->radio()->setRxGain(cmd.gain)) {
-                    sendFpvStatus("ERR_GAIN");
-                    break;
-                }
+            if (!sampler_->radio()->setRxGain(cmd.gain)) {
+                sendFpvStatus("ERR_GAIN");
+                break;
             }
-#endif
             sendFpvStatus();
             break;
         }
@@ -363,9 +362,7 @@ void SfLinkNode::handleFpvCommand(const fpvgate::ParsedCmd& cmd, uint32_t now) {
             fpvSingleFreq_ = 0;
             fpvMask_ = cmd.mask;
             fpvSeq_ = 0;
-#if SF_SEAT_COUNT > 1 && SF_RECEIVER_C5_NATIVE
-            if (sampler_) lastFpvSweep_ = sampler_->sweepCount();
-#endif
+            lastFpvSweep_ = sampler_->sweepCount();
             lastFpvEmitUs_ = now;
             if (cmd.mask == 0) {
                 // FPVGate sends P,0,0,0,0,0,0,0,0 to silence the link during
@@ -376,12 +373,8 @@ void SfLinkNode::handleFpvCommand(const fpvgate::ParsedCmd& cmd, uint32_t now) {
                 sendFpvStatus("ERR_FREQ");
             } else {
                 fpvMode_ = FpvMode::Scan;
-                if (node_) {
-                    for (uint8_t i = 0; i < SF_SEAT_COUNT && i < fpvgate::kMaxSlots; ++i) {
-                        if (node_->engine().frequency(i) != cmd.slots[i]) {
-                            node_->engine().setFrequency(i, cmd.slots[i], now);
-                        }
-                    }
+                for (uint8_t i = 0; i < SF_SEAT_COUNT && i < fpvgate::kMaxSlots; ++i) {
+                    setSeat(i, cmd.slots[i], now);
                 }
                 sendFpvStatus("SCAN");
             }
@@ -395,13 +388,11 @@ void SfLinkNode::handleFpvCommand(const fpvgate::ParsedCmd& cmd, uint32_t now) {
 }
 
 void SfLinkNode::serviceFpvGate(uint32_t now) {
-#if SF_SEAT_COUNT > 1 && SF_RECEIVER_C5_NATIVE
-    if (!adopted_ || !sampler_) return;
     if (fpvMode_ == FpvMode::NoFreq) return;
 
     const uint32_t sweep = sampler_->sweepCount();
     if (sweep == lastFpvSweep_) return;
-    if ((int32_t)(now - lastFpvEmitUs_) < (int32_t)FPV_MIN_PERIOD_US) return;
+    if (now - lastFpvEmitUs_ < FPV_MIN_PERIOD_US) return;
 
     const uint8_t validMask = sampler_->lastValidMask();
     const uint16_t* vals = sampler_->lastRssi10();
@@ -439,13 +430,10 @@ void SfLinkNode::serviceFpvGate(uint32_t now) {
             lastFpvEmitUs_ = now;
         }
     }
-#else
-    (void)now;
-#endif
 }
 
 void SfLinkNode::serviceLevels(uint32_t nowMs) {
-    if (!adopted_ || !levelsHz_ || activeSeats_ == 0) return;
+    if (!levelsHz_) return;
     const uint32_t period = 1000u / levelsHz_;
     if (nowMs - lastLevelsMs_ < period) return;
     lastLevelsMs_ = nowMs;
@@ -462,16 +450,17 @@ void SfLinkNode::serviceLevels(uint32_t nowMs) {
 }
 
 void SfLinkNode::servicePasses(uint32_t now) {
-    if (!adopted_) return;
     for (uint8_t i = 0; i < activeSeats_ && i < 8; ++i) {
         const mp::SeatView v = node_->engine().view(i, now);
         if (v.lap == lastLap_[i]) continue;
         lastLap_[i] = v.lap;
 
-        // enter_us is derived from the engine's msSincePass: the pass is timed
-        // at the peak plateau, so this is the closing edge, close enough for P1.
-        const uint32_t exitUs = now;
-        const uint32_t enterUs = exitUs - (uint32_t)v.msSincePass * 1000u;
+        // Too old to still be placed on the clock (the host was away).
+        if (v.msSincePass == 65535) continue;
+
+        // enter_us is what the host times laps with: the middle of the pass's
+        // peak, the same instant RotorHazard gets over USB.
+        const uint32_t enterUs = v.passUs, exitUs = now;
         uint8_t out[11];
         out[0] = i;
         out[1] = 0;
@@ -479,7 +468,9 @@ void SfLinkNode::servicePasses(uint32_t now) {
         out[4] = (uint8_t)(enterUs >> 16); out[5] = (uint8_t)(enterUs >> 24);
         out[6] = (uint8_t)exitUs; out[7] = (uint8_t)(exitUs >> 8);
         out[8] = (uint8_t)(exitUs >> 16); out[9] = (uint8_t)(exitUs >> 24);
-        out[10] = v.peak;
+        out[10] = v.passPeak;
         send(T_PASS, out, sizeof(out));
     }
 }
+
+#endif  // SF_RECEIVER_C5_NATIVE

@@ -18,11 +18,9 @@ concurrency:
 
 jobs:
   tests:
-    # Same rule as below: no code from a fork on the self-hosted runners.
-    if: >-
-      github.event_name == 'workflow_dispatch' ||
-      github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: [self-hosted, legacy]
+    # GitHub's runner: it has g++ (the self-hosted ones do not), and it is safe
+    # for pull requests from forks.
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
     - name: Checkout code

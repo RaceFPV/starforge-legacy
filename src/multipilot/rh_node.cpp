@@ -1,8 +1,9 @@
-#include "multipilot/bench_counters.h"
 #include "multipilot/rh_node.h"
 
 #include <stdio.h>
 #include <string.h>
+
+#include "multipilot/bench_counters.h"
 
 namespace mp {
 
@@ -11,7 +12,6 @@ namespace {
 constexpr uint8_t READ_ADDRESS = 0x00;
 constexpr uint8_t READ_FREQUENCY = 0x03;
 constexpr uint8_t TEST_RX_REGISTER = 0x04;
-constexpr uint8_t READ_LAP_STATS = 0x05;
 constexpr uint8_t READ_LAP_PASS_STATS = 0x0D;
 constexpr uint8_t READ_LAP_EXTREMUMS = 0x0E;
 constexpr uint8_t READ_RHFEAT_FLAGS = 0x11;
@@ -35,13 +35,19 @@ constexpr uint8_t WRITE_EXIT_AT_LEVEL = 0x72;
 constexpr uint8_t SEND_STATUS_MESSAGE = 0x75;
 constexpr uint8_t FORCE_END_CROSSING = 0x78;
 constexpr uint8_t WRITE_CURNODE_INDEX = 0x7A;
-// Bench only: sampler progress (passes, samples). No RotorHazard host
-// sends this, so it cannot collide with the standard protocol.
+#if SF_BENCH
+// Sampler progress (passes, samples). RotorHazard uses the same byte for
+// JUMP_TO_BOOTLOADER and expects no reply, so a normal build ignores it.
 constexpr uint8_t READ_BENCH_COUNTERS = 0x7E;
-// Bench only: one seat's last raw reading. Reply: int16 dBm, uint16 MHz,
+// One seat's last raw reading. Reply: int16 dBm, uint16 MHz,
 // uint32 sample count. The seat index arrives as the command's data byte.
 constexpr uint8_t READ_BENCH_SAMPLE = 0x7F;
 constexpr uint8_t READ_BENCH_FILTERED = 0x7D;
+#endif
+
+// A write arrives in one piece. If the rest is this late, it is not coming, and
+// the next byte is a new command.
+constexpr uint32_t kFrameTimeoutUs = 100000;
 
 // Payload bytes the host sends with a write (checksum excluded).
 int writePayloadSize(uint8_t command) {
@@ -61,7 +67,6 @@ bool isReadCommand(uint8_t command) {
         case READ_ADDRESS:
         case READ_FREQUENCY:
         case TEST_RX_REGISTER:
-        case READ_LAP_STATS:
         case READ_LAP_PASS_STATS:
         case READ_LAP_EXTREMUMS:
         case READ_RHFEAT_FLAGS:
@@ -78,11 +83,13 @@ bool isReadCommand(uint8_t command) {
         case READ_FW_BUILDDATE:
         case READ_FW_BUILDTIME:
         case READ_FW_PROCTYPE:
+            return true;
+#if SF_BENCH
         case READ_BENCH_COUNTERS:
         case READ_BENCH_SAMPLE:
-            return true;
         case READ_BENCH_FILTERED:
             return true;
+#endif
         default:
             return false;
     }
@@ -113,7 +120,29 @@ void RhNode::setIdentity(const char* version, const char* proctype,
     snprintf(buildTime_, sizeof buildTime_, "%s", buildTime ? buildTime : "");
 }
 
+void RhNode::setReceiver(uint8_t apiLevel, uint16_t minMhz, uint16_t maxMhz) {
+    apiLevel_ = apiLevel;
+    minMhz_ = minMhz;
+    maxMhz_ = maxMhz;
+}
+
+void RhNode::advanceClock(uint32_t nowUs) {
+    if (!clockStarted_) {
+        clockStarted_ = true;
+        clockUs_ = nowUs;
+    } else {
+        const uint32_t step = nowUs - clockLastUs_;
+        if ((int32_t)step < 0) return;  // a caller a moment behind
+        clockUs_ += step;
+    }
+    clockLastUs_ = nowUs;
+}
+
 void RhNode::feed(uint8_t byte, uint32_t nowUs) {
+    advanceClock(nowUs);
+    if (collecting_ && nowUs - lastByteUs_ > kFrameTimeoutUs) collecting_ = false;
+    lastByteUs_ = nowUs;
+
     if (!collecting_) {
         command_ = byte;
         int payloadSize = writePayloadSize(byte);
@@ -187,8 +216,8 @@ void RhNode::handleRead(uint32_t nowUs) {
 
         case TEST_RX_REGISTER: {
             // The seat holds its frequency when it is on, in the band plan and
-            // the sampler has actually seen it. An off seat answers 0.
-            bool ok = view.enabled && view.frequency >= kMinMhz && view.frequency <= kMaxMhz;
+            // the receiver can reach it. An off seat answers 0.
+            const bool ok = view.enabled && tunable(view.frequency);
             sendByte(ok ? 1 : 0);
             break;
         }
@@ -219,7 +248,7 @@ void RhNode::handleRead(uint32_t nowUs) {
             b[2] = view.nadir;
             if (have) {
                 uint32_t since = (nowUs - ext.firstUs) / 1000;
-                uint32_t held = (ext.lastUs >= ext.firstUs) ? (ext.lastUs - ext.firstUs) / 1000 : 0;
+                uint32_t held = (ext.lastUs - ext.firstUs) / 1000;
                 if (since > 65535) since = 65535;
                 if (held > 65535) held = 65535;
                 b[3] = ext.rssi;
@@ -239,7 +268,7 @@ void RhNode::handleRead(uint32_t nowUs) {
         }
 
         case READ_REVISION_CODE: {
-            uint8_t b[2] = {kVerifyByte, kApiLevel};
+            uint8_t b[2] = {kVerifyByte, apiLevel_};
             send(b, 2);
             break;
         }
@@ -261,12 +290,13 @@ void RhNode::handleRead(uint32_t nowUs) {
             break;
 
         case READ_TIME_MILLIS: {
-            uint32_t ms = nowUs / 1000;
+            const uint32_t ms = (uint32_t)(clockUs_ / 1000);
             uint8_t b[4] = {(uint8_t)(ms >> 24), (uint8_t)(ms >> 16), (uint8_t)(ms >> 8), (uint8_t)ms};
             send(b, 4);
             break;
         }
 
+#if SF_BENCH
         case READ_BENCH_FILTERED: {
             // every seat's reported level, big-endian int16, 2 bytes each
             uint8_t b[2 * kBenchSeats];
@@ -305,6 +335,7 @@ void RhNode::handleRead(uint32_t nowUs) {
             send(b, 8);
             break;
         }
+#endif
 
         case READ_MULTINODE_COUNT:
             sendByte((uint8_t)engine_.seats());
@@ -337,7 +368,6 @@ void RhNode::handleRead(uint32_t nowUs) {
             break;
 
         default:
-            // READ_LAP_STATS (0x05) and anything else: no reply at API 36.
             break;
     }
 }
@@ -359,6 +389,8 @@ void RhNode::handleWrite(uint32_t nowUs) {
 
         case WRITE_FREQUENCY: {
             uint16_t mhz = (uint16_t)((payload_[0] << 8) | payload_[1]);
+            const bool off = mhz == 0 || mhz == 1111;
+            if (apiLevel_ < 36 && !off && !tunable(mhz)) break;
             engine_.setFrequency(selected_, mhz, nowUs);
             if (freq_) freq_(freqCtx_, selected_, engine_.frequency(selected_));
             break;

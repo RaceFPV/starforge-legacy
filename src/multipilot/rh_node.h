@@ -1,4 +1,4 @@
-// RotorHazard node endpoint for the eight-seat C5 build.
+// RotorHazard node endpoint, one to eight seats.
 //
 // Portable: no Arduino, no ESP-IDF. The firmware, the host unit tests and the
 // pty conformance harness all drive this same code. Framing and command
@@ -20,7 +20,7 @@ namespace mp {
 
 class RhNode {
 public:
-    static constexpr uint8_t kApiLevel = 36;
+    static constexpr uint8_t kApiLevel = 36;   // unless setReceiver() says otherwise
     static constexpr uint8_t kVerifyByte = 0x25;
     // Frequencies the C5 receiver can tune (the RotorHazard band plan range).
     // 5362, not 5645: LowRace L1 is receivable on this radio (measured RSSI
@@ -38,11 +38,17 @@ public:
     void setIdentity(const char* version, const char* proctype,
                      const char* buildDate, const char* buildTime);
 
+    // What the receiver can tune, and the API level to report. Below 36 the host
+    // cannot ask TEST_RX_REGISTER, so a frequency the receiver cannot reach is
+    // refused instead: the host sees it did not read back.
+    void setReceiver(uint8_t apiLevel, uint16_t minMhz, uint16_t maxMhz);
+
     // One byte from the host.
     void feed(uint8_t byte, uint32_t nowUs);
 
     // One filtered RSSI level per seat, from the radio side.
     void sample(unsigned seat, uint8_t level, uint32_t nowUs) {
+        advanceClock(nowUs);
         engine_.sample(seat, level, nowUs);
     }
 
@@ -52,6 +58,8 @@ public:
     unsigned seats() const { return engine_.seats(); }
 
 private:
+    void advanceClock(uint32_t nowUs);
+    bool tunable(uint16_t mhz) const { return mhz >= minMhz_ && mhz <= maxMhz_; }
     void handleRead(uint32_t nowUs);
     void handleWrite(uint32_t nowUs);
     void send(const uint8_t* payload, unsigned len);
@@ -72,9 +80,19 @@ private:
     uint8_t received_ = 0;
     bool collecting_ = false;
 
+    uint32_t lastByteUs_ = 0;
+
+    // The host's clock comparisons run for days; nowUs wraps after 71.6 minutes.
+    uint64_t clockUs_ = 0;
+    uint32_t clockLastUs_ = 0;
+    bool clockStarted_ = false;
+
+    uint8_t apiLevel_ = kApiLevel;
+    uint16_t minMhz_ = kMinMhz;
+    uint16_t maxMhz_ = kMaxMhz;
     unsigned selected_ = 0;
 
-    char version_[17] = "2.0.4";
+    char version_[17] = "";
     char proctype_[17] = "c5_generic";
     char buildDate_[17] = "";
     char buildTime_[17] = "";

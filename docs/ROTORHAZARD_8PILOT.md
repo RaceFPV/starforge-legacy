@@ -15,13 +15,17 @@ What exists now:
 | Seat state, detection, pass timing, extremums | `src/multipilot/seat_engine.{h,cpp}` |
 | Framing + the API 36 protocol surface | `src/multipilot/rh_node.{h,cpp}` |
 | Hopping receiver (fast retune, per-seat filters) | `src/multipilot/c5_hop_radio.*`, `c5_seat_sampler.*` |
-| Firmware wiring (multi build only) | `src/main.cpp` (`SF_SEAT_COUNT > 1`) |
-| Host unit tests | `test/unit/test_seat_engine.cpp` (`bash test/unit/run.sh`) |
+| Firmware wiring | `src/main.cpp` |
+| Host tests | `test/unit`, `test/firmware` (`bash test/unit/run.sh`) |
 | Conformance against the real server | `test/tools/test_rust_server_8seats.sh` |
 
-The single-seat targets are untouched: `SF_SEAT_COUNT` defaults to 1 and the
-`TimingCore`/`NodeMode` path still compiles and runs for every non-C5 board.
-A C5 built with `-DSF_SEAT_COUNT=1` keeps the old single-seat behaviour.
+RX5808 boards run the same engine and protocol code with one seat, at API 35.
+
+Sections 2, 4 and 8-10 are the original plan and name files that no longer exist
+(`node_mode`, `timing_core`, `c5_radio`); where they differ from the code, the
+code is right. The bench switches in the tables (`C5_FAST_HOP`, `C5_HOP_SKIP`,
+`SF_BENCH_SKIP`, `SF_BENCH_SELF_TUNE`) were removed once the measurements were
+done; the last version with them is commit `f578ad9`.
 
 **The approach is not speculative.** Eight pilots on a single ESP32-C5 at
 roughly 1 kHz of scanning per seat is established, working practice in the
@@ -107,15 +111,14 @@ command. The node must never emit unsolicited bytes on this port.
 | `0x39 READ_MULTINODE_COUNT` | read | **8** on C5 native builds, 1 on every other target |
 | `0x3A READ_CURNODE_INDEX` | read | currently selected slot |
 | `0x3C READ_NODE_SLOTIDX` | read | this processor's slot index (0 on single-seat builds) |
-| `0x7A WRITE_CURNODE_INDEX` | write, 1 byte + checksum | select the slot for **all subsequent reads and writes**, and reply with **two bytes**: the new slot, then the checksum of that byte. The server writes this before every block access and retries if the echo does not match. |
+| `0x7A WRITE_CURNODE_INDEX` | write, 1 byte + checksum | select the slot for **all subsequent reads and writes**. **No reply**: RotorHazard does not read one, and confirms with `READ_CURNODE_INDEX`. |
 
 Slot selection is a *protocol* concept, not a radio one: it changes which seat's
 cached state the next reads return and which seat a write applies to. The radio
 sampler keeps cycling through all enabled seats regardless of the selection.
 
 If the requested slot is greater than or equal to the seat count, keep the
-current slot and echo that one, so the server's comparison fails and it retries
-rather than silently reading the wrong seat.
+current slot: `READ_CURNODE_INDEX` then shows the server that the switch failed.
 
 ### 3.4 Per-slot settings
 
@@ -139,12 +142,12 @@ dropped silently, which would look like a timeout.
 | `0x0D READ_LAP_PASS_STATS` | 8 bytes as in §2, for the selected seat, from cached state |
 | `0x0E READ_LAP_EXTREMUMS` | 8 bytes as in §2, oldest pending extremum first |
 | `0x23 READ_NODE_RSSI_PEAK` | 1 byte, node peak since reset |
-| `0x24 READ_NODE_RSSI_NADIR` | 1 byte, node nadir since reset (today hardcoded 30) |
+| `0x24 READ_NODE_RSSI_NADIR` | 1 byte, node nadir since reset |
 | `0x33 READ_TIME_MILLIS` | 4 bytes, free-running node clock |
 | `0x05 READ_LAP_STATS` | not required at API ≥ 32 (the server uses 0x0D + 0x0E) |
 | `0x78 FORCE_END_CROSSING` | clear the selected seat's crossing flag and post-race hold at once |
 | `0x75 SEND_STATUS_MESSAGE` | accept and ignore (2-byte payload) |
-| `0x7E JUMP_TO_BOOTLOADER` | unchanged |
+| `0x7E JUMP_TO_BOOTLOADER` | ignored |
 
 ### 3.6 Frequencies
 
@@ -307,16 +310,14 @@ What the numbers establish:
 
 The rate is measured on the board, not inferred from the host:
 
-- Build with `-DSF_BENCH_SELF_TUNE=1`, which gives every seat a Raceband channel
-  at boot so the sampler runs at full rate with no host attached.
+- Build with `-DSF_BENCH=1`. Every seat starts on a Raceband channel, so the
+  sampler runs at full rate with no host attached.
 - Command **0x7E** returns 8 bytes: 32-bit sampler passes, then 32-bit seat
-  samples. Nothing in RotorHazard sends it, so it cannot collide.
-- Read it twice a few seconds apart; `samples / elapsed / 8` is the per-seat
-  rate. The bench scripts in the session notes do exactly this.
-
-`SF_BENCH_SKIP` (bit 1 retune, 2 RSSI read, 4 engine sample, 8 filters) exists
-for attribution: skipping the retune takes the sampler from ~1 kHz to ~12 kHz,
-which is how the table above was attributed. Both are 0 in every real build.
+  samples. RotorHazard uses this byte for `JUMP_TO_BOOTLOADER`, which is why a
+  normal build does not answer it.
+- Read it twice a few seconds apart; `samples / elapsed / 8` is the per-seat rate.
+- **0x7D** returns every seat's filtered level and **0x7F** the selected seat's
+  last raw reading (`rh_node.cpp`).
 
 ### 5.2 Fixed RX gain, no AGC
 
@@ -475,7 +476,7 @@ release, with no hardware attached.
 | P5 | Bench validation, docs, 2.1.0 release | **open** — §9.3 checklist |
 
 P1 and P2 landed behind `SF_SEAT_COUNT`, so the refactor cannot break the
-C3/C6/S2/S3 builds.
+C3/C6/S3 builds.
 
 ## 11. Provenance
 

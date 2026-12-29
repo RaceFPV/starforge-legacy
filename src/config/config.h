@@ -10,7 +10,7 @@
 
 // RotorHazard reads this from the firmware version string. Keep it aligned with
 // the release tag, without a leading v.
-#define SF_FW_VERSION "2.3.3"
+#define SF_FW_VERSION "2.4.0"
 
 // ============================================
 // Receiver
